@@ -30,22 +30,21 @@ public class IdentityController {
 
     @GetMapping("/me")
     public ApiResponse<UserResponse> me(@RequestHeader(value = "Authorization", required = false) String auth) {
-        return ApiResponse.ok(currentUser(requireToken(auth)));
+        return ApiResponse.ok(toResponse(requireUser(auth)));
     }
 
     @GetMapping("/workspaces")
-    public ApiResponse<List<WorkspaceResponse>> workspaces() {
-        return ApiResponse.ok(List.of(
-                new WorkspaceResponse("ws-demo", "星海产品中心", "企业空间 · 24 位成员", true),
-                new WorkspaceResponse("ws-growth", "增长实验室", "企业空间 · 9 位成员", false)
-        ));
+    public ApiResponse<List<WorkspaceResponse>> workspaces(
+            @RequestHeader(value = "Authorization", required = false) String auth
+    ) {
+        return ApiResponse.ok(List.of(toWorkspace(requireUser(auth))));
     }
 
     @GetMapping("/workspaces/current")
-    public ApiResponse<WorkspaceResponse> currentWorkspace() {
-        return ApiResponse.ok(new WorkspaceResponse(
-                WorkspaceContext.current(), "星海产品中心", "企业空间 · 24 位成员", true
-        ));
+    public ApiResponse<WorkspaceResponse> currentWorkspace(
+            @RequestHeader(value = "Authorization", required = false) String auth
+    ) {
+        return ApiResponse.ok(toWorkspace(requireUser(auth)));
     }
 
     @PostMapping("/auth/login")
@@ -89,7 +88,7 @@ public class IdentityController {
                 request.username().trim(),
                 passwordEncoder.encode(request.password()),
                 name,
-                request.role() == null || request.role().isBlank() ? "成员" : request.role().trim(),
+                "成员",
                 request.email()
         );
         userRepository.save(user);
@@ -97,10 +96,8 @@ public class IdentityController {
         return ApiResponse.ok(new LoginResponse(token, toResponse(user), DEFAULT_PERMISSIONS));
     }
 
-    private String requireToken(String auth) {
-        String raw = rawToken(auth);
-        return tokenStore.lookup(raw)
-                .map(UserEntity::getUsername)
+    private UserEntity requireUser(String auth) {
+        return tokenStore.lookup(rawToken(auth))
                 .orElseThrow(() -> new BusinessException("未登录或登录已过期", 401));
     }
 
@@ -110,14 +107,14 @@ public class IdentityController {
         return auth.trim();
     }
 
-    private UserResponse currentUser(String username) {
-        return userRepository.findByUsername(username)
-                .map(this::toResponse)
-                .orElseGet(() -> new UserResponse("user-linran", username, "产品负责人", "linran@heliu.ai", WorkspaceContext.current()));
-    }
-
     private UserResponse toResponse(UserEntity user) {
         return new UserResponse(user.getId(), user.getName(), user.getRole(), user.getEmail(), user.getWorkspaceId());
+    }
+
+    private WorkspaceResponse toWorkspace(UserEntity user) {
+        String name = "ws-growth".equals(user.getWorkspaceId()) ? "增长实验室" : "星海产品中心";
+        String meta = "ws-growth".equals(user.getWorkspaceId()) ? "企业空间 · 9 位成员" : "企业空间 · 24 位成员";
+        return new WorkspaceResponse(user.getWorkspaceId(), name, meta, true);
     }
 
     public record LoginRequest(String username, String password) {}

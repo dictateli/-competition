@@ -8,6 +8,9 @@ backend/data/
 # 离线 jar 超过 GitHub 100MB 限制，改由 Release 分发，不进仓库
 backend/dist/app.jar
 
+# 内置 Python 3.12 运行时（体积大，随离线包 / Release 分发，不进仓库）
+rag-service/python312/
+
 # --- IDE ---
 .idea/
 .vscode/

@@ -1,0 +1,38 @@
+# haiku.rag 配置文件
+# 放在 rag-service/ 下，服务从当前目录读取（也可用 HAIKU_RAG_CONFIG_PATH 指定）。
+# 查看生效配置：haiku-rag settings
+#
+# ⚠️ embeddings.model 一旦换了模型或 vector_dim，已有数据库必须重建：
+#    haiku-rag rebuild --embed-only
+#    或者直接删除 data/<workspace>/knowledge.lancedb 重新导入。
+
+environment: production
+
+providers:
+  ollama:
+    # 本机 Ollama 地址；可用环境变量 OLLAMA_BASE_URL 覆盖
+    base_url: ${OLLAMA_BASE_URL:-http://localhost:11434}
+
+embeddings:
+  model:
+    provider: ollama
+    name: qwen3-embedding:4b
+    vector_dim: 2560
+
+qa:
+  # 完全离线的默认组合：Ollama 本地大模型。
+  # qwen3:8b 是 Ollama 的模型标识，不要写成 qwen3.8。
+  # 想换成 DeepSeek，把下面 qa 段替换为：
+  #
+  # qa:
+  #   model:
+  #     provider: openai
+  #     name: deepseek-chat
+  #     base_url: https://api.deepseek.com/v1
+  #     api_key: ${DEEPSEEK_API_KEY}
+  #
+  # 注意：DeepSeek 没有 embedding 接口，向量化仍然必须留在 Ollama。
+  model:
+    provider: ollama
+    name: qwen3:8b
+    thinking: false

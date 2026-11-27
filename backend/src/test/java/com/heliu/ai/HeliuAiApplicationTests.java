@@ -2,13 +2,21 @@ package com.heliu.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.heliu.ai.document.domain.DocumentEntity;
+import com.heliu.ai.document.domain.DocumentRepository;
+import com.heliu.ai.identity.domain.UserEntity;
+import com.heliu.ai.identity.domain.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -22,13 +30,39 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.url=jdbc:h2:mem:heliu-test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
         "spring.jpa.hibernate.ddl-auto=create-drop"
 })
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
+@Import(WorkspaceMvcTestConfig.class)
+@Transactional
 class HeliuAiApplicationTests {
     @Autowired
     private MockMvc mockMvc;
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private DocumentRepository documentRepository;
+
+    @BeforeEach
+    void seedLoginUser() {
+        if (userRepository.findByUsername("linran").isEmpty()) {
+            userRepository.save(new UserEntity(
+                    "user-linran-test",
+                    "ws-demo",
+                    "linran",
+                    passwordEncoder.encode("heliu123"),
+                    "林然",
+                    "产品负责人",
+                    "linran@heliu.ai"
+            ));
+        }
+    }
 
     @Test
     void meetingCanBeTranscribedSummarizedAndConvertedToActions() throws Exception {
@@ -151,6 +185,8 @@ class HeliuAiApplicationTests {
                 .andExpect(jsonPath("$.data.status").value("READY"))
                 .andReturn().getResponse().getContentAsString();
         String documentId = objectMapper.readTree(uploadResponse).path("data").path("id").asText();
+        assertThat(documentRepository.findById(documentId).orElseThrow().getWorkspaceId())
+                .isEqualTo(workspace);
 
         mockMvc.perform(get("/api/v1/documents/{id}/analysis", documentId)
                         .header("X-Workspace-Id", workspace))
@@ -213,17 +249,38 @@ class HeliuAiApplicationTests {
 
     @Test
     void identityEndpointsReturnDemoSession() throws Exception {
-        mockMvc.perform(get("/api/v1/me"))
+        String response = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"linran\",\"password\":\"heliu123\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.token").isNotEmpty())
+                .andExpect(jsonPath("$.data.permissions").isArray())
+                .andReturn().getResponse().getContentAsString();
+        String token = objectMapper.readTree(response).path("data").path("token").asText();
+
+        mockMvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.name").value("林然"))
                 .andExpect(jsonPath("$.data.workspaceId").value("ws-demo"));
+    }
 
-        mockMvc.perform(post("/api/v1/auth/login")
+    @Test
+    void knowledgeAskRejectsContextFromAnotherWorkspace() throws Exception {
+        documentRepository.save(new DocumentEntity(
+                "doc-foreign",
+                "ws-foreign",
+                "外部工作空间文档",
+                "text/plain",
+                10,
+                "不应被其他工作空间检索"
+        ));
+
+        mockMvc.perform(post("/api/v1/knowledge/ask")
+                        .header("X-Workspace-Id", "ws-current")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"林然\",\"password\":\"demo\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.token").isNotEmpty())
-                .andExpect(jsonPath("$.data.permissions").isArray());
+                        .content("{\"question\":\"读取文档\",\"contextIds\":[\"doc-foreign\"]}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("指定文档不存在或无权访问"));
     }
 
     private record TestTask(String title, String description, String owner, String priority, LocalDate dueDate) {}

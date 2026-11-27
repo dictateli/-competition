@@ -8,7 +8,7 @@
         </div>
         <div class="head-actions">
           <button class="btn" @click="$emit('toast', '已打开 14 个可接入应用')"><app-icon name="link"></app-icon>接入应用</button>
-          <button class="btn primary" @click="$refs.prompt.focus()"><app-icon name="plus"></app-icon>新建工作流</button>
+          <button class="btn primary" @click="focusPrompt"><app-icon name="plus"></app-icon>新建工作流</button>
         </div>
       </div>
 
@@ -45,7 +45,7 @@
             <div class="workflow-body"><div class="workflow-name">{{ workflow.name }}</div><div class="workflow-desc">{{ workflow.desc }}</div></div>
             <button class="btn subtle sm" :disabled="busy" @click="run(workflow)">立即执行</button>
             <span class="badge" :class="workflow.on ? 'lime' : 'gray'">{{ workflow.on ? '运行中' : '已暂停' }}</span>
-            <button class="switch" :class="{ on: workflow.on }" :aria-label="(workflow.on ? '暂停' : '启用') + workflow.name" :aria-pressed="String(workflow.on)" @click="toggle(workflow)"></button>
+            <button class="switch" :class="{ on: workflow.on }" :aria-label="(workflow.on ? '暂停' : '启用') + workflow.name" :aria-pressed="workflow.on" @click="toggle(workflow)"></button>
           </div>
         </div>
       </section>
@@ -65,7 +65,7 @@ export default defineComponent({
         { name: '文档上传后自动摘要与风险识别', desc: '文件解析 → RAG 索引 → 风险扫描', on: true, icon: 'file' },
         { name: '项目风险每日主动播报', desc: '项目数据 → 风险检测 → 企业微信通知', on: false, icon: 'alert' },
         { name: '周报自动汇总与发送', desc: '项目更新 → 生成周报 → 管理者审批', on: true, icon: 'trending' }
-      ]
+      ] as any[]
     };
   },
   computed: {
@@ -74,6 +74,9 @@ export default defineComponent({
     }
   },
   methods: {
+    focusPrompt: function () {
+      (this.$refs.prompt as HTMLInputElement | undefined)?.focus();
+    },
     apiEnabled: function () { return !!(window.HeliuApi && window.HeliuApi.enabled()); },
     iconFor: function (workflow) {
       var text = (workflow.name || '') + (workflow.prompt || '') + (workflow.triggerType || '');
@@ -167,7 +170,7 @@ export default defineComponent({
         </div>
         <div class="head-actions">
           <button class="btn" @click="$emit('toast', '已打开 14 个可接入应用')"><app-icon name="link"></app-icon>接入应用</button>
-          <button class="btn primary" @click="$refs.prompt.focus()"><app-icon name="plus"></app-icon>新建工作流</button>
+          <button class="btn primary" @click="focusPrompt"><app-icon name="plus"></app-icon>新建工作流</button>
         </div>
       </div>
 
@@ -204,7 +207,7 @@ export default defineComponent({
             <div class="workflow-body"><div class="workflow-name">{{ workflow.name }}</div><div class="workflow-desc">{{ workflow.desc }}</div></div>
             <button class="btn subtle sm" :disabled="busy" @click="run(workflow)">立即执行</button>
             <span class="badge" :class="workflow.on ? 'lime' : 'gray'">{{ workflow.on ? '运行中' : '已暂停' }}</span>
-            <button class="switch" :class="{ on: workflow.on }" :aria-label="(workflow.on ? '暂停' : '启用') + workflow.name" :aria-pressed="String(workflow.on)" @click="toggle(workflow)"></button>
+            <button class="switch" :class="{ on: workflow.on }" :aria-label="(workflow.on ? '暂停' : '启用') + workflow.name" :aria-pressed="workflow.on" @click="toggle(workflow)"></button>
           </div>
         </div>
       </section>

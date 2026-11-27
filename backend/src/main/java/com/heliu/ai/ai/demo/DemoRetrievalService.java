@@ -8,11 +8,13 @@ import com.heliu.ai.document.domain.DocumentEntity;
 import com.heliu.ai.document.domain.DocumentRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 import java.util.Comparator;
 import java.util.List;
 
 @Service
+@ConditionalOnProperty(name = "heliu.rag.enabled", havingValue = "false", matchIfMissing = true)
 public class DemoRetrievalService implements RetrievalService {
     private final DocumentRepository documentRepository;
 
@@ -25,7 +27,7 @@ public class DemoRetrievalService implements RetrievalService {
     public AiAnswer answer(AiRequest request) {
         List<DocumentEntity> documents = request.contextIds().isEmpty()
                 ? List.of()
-                : documentRepository.findAllById(request.contextIds());
+                : documentRepository.findAllByWorkspaceIdAndIdIn(request.workspaceId(), request.contextIds());
         if (documents.isEmpty()) {
             return new AiAnswer("当前知识库中还没有可检索的文档。请先上传资料，我会基于原文页码或段落提供可追溯回答。", "demo-rag-v1", List.of());
         }

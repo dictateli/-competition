@@ -52,10 +52,30 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from 'vue';
+import { defineComponent, type PropType } from 'vue';
+
+interface CopilotAction {
+  type?: string;
+  title: string;
+  items: string[];
+  taskId?: string;
+}
+
+interface CopilotMessage {
+  role: 'assistant' | 'user';
+  text: string;
+  time?: string;
+  action?: CopilotAction | null;
+  citations?: Array<{ sourceName: string; location: string }>;
+}
 
 export default defineComponent({
-  props: { messages: { type: Array, default: function () { return []; } } },
+  props: {
+    messages: {
+      type: Array as PropType<CopilotMessage[]>,
+      default: function () { return [] as CopilotMessage[]; }
+    }
+  },
   data: function () { return { draft: '' }; },
   methods: {
     send: function () {
@@ -64,7 +84,12 @@ export default defineComponent({
       this.$emit('send', value);
       this.draft = '';
     },
-    prompt: function (text) { this.draft = text; this.$nextTick(function () { this.$refs.input.focus(); }); }
+    prompt: function (text) {
+      this.draft = text;
+      this.$nextTick(function () {
+        (this.$refs.input as HTMLTextAreaElement | undefined)?.focus();
+      });
+    }
   },
   template: `
     <aside class="copilot" aria-label="AI 协同助手">

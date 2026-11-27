@@ -3,13 +3,11 @@ package com.heliu.ai.ai.deepseek;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.heliu.ai.ai.api.AiAnswer;
-import com.heliu.ai.ai.api.AiCitation;
 import com.heliu.ai.ai.api.AiRequest;
 import com.heliu.ai.ai.api.LargeLanguageModel;
 import com.heliu.ai.common.BusinessException;
 import org.springframework.web.client.RestClient;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -50,13 +48,7 @@ public class DeepSeekLargeLanguageModel implements LargeLanguageModel {
             JsonNode contentNode = root.path("choices").path(0).path("message").path("content");
             String content = contentNode.isMissingNode() ? "" : contentNode.asText();
             if (content.isBlank()) throw new BusinessException("DeepSeek 未返回有效内容", 502);
-            List<AiCitation> citations = new ArrayList<>();
-            List<String> contextIds = request == null ? List.of() : request.contextIds();
-            for (int i = 0; i < contextIds.size(); i++) {
-                String id = contextIds.get(i);
-                citations.add(new AiCitation(id, id, "上下文引用", Math.max(0.5, 0.9 - i * 0.08)));
-            }
-            return new AiAnswer(content, root.path("model").asText(model), citations);
+            return new AiAnswer(content, root.path("model").asText(model), List.of());
         } catch (BusinessException exception) {
             throw exception;
         } catch (Exception exception) {

@@ -16,7 +16,7 @@
         <section class="card">
           <div class="card-head"><div><h2 class="card-title"><app-icon name="folder"></app-icon>文件</h2><p class="card-note">已索引 {{ files.length }} 份资料</p></div></div>
           <div class="file-list" role="listbox" aria-label="文档列表">
-            <div v-for="(file, index) in files" :key="file.id || index" class="file-item" :class="{ active: activeFile === index }" role="option" :aria-selected="String(activeFile === index)" tabindex="0" @click="selectFile(index)" @keydown.enter="selectFile(index)" @keydown.space.prevent="selectFile(index)">
+            <div v-for="(file, index) in files" :key="file.id || index" class="file-item" :class="{ active: activeFile === index }" role="option" :aria-selected="activeFile === index" tabindex="0" @click="selectFile(index)" @keydown.enter="selectFile(index)" @keydown.space.prevent="selectFile(index)">
               <div class="file-icon">{{ file.type }}</div>
               <div class="file-copy"><div class="file-name">{{ file.name }}</div><div class="file-meta">{{ file.meta }}</div></div>
             </div>
@@ -105,8 +105,8 @@ export default defineComponent({
     return {
       activeFile: 0,
       activeInsight: 'summary',
-      detail: null,
-      analysis: null,
+      detail: null as any,
+      analysis: null as any,
       question: '',
       qaAnswer: '',
       asking: false,
@@ -116,7 +116,7 @@ export default defineComponent({
         { name: '星海计划阶段复盘.docx', meta: '18 页 · 09/15', type: 'DOC' },
         { name: '2026 行业趋势报告.pdf', meta: '64 页 · 09/12', type: 'PDF' },
         { name: '增长实验数据.xlsx', meta: '6 个工作表 · 09/10', type: 'XLS' }
-      ]
+      ] as any[]
     };
   },
   computed: {

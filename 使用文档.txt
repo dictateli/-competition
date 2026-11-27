@@ -1,6 +1,6 @@
 合流 AI · 使用文档（逐步骤版）
 ================================
-最后更新：2026-10-17
+最后更新：2026-11-14
 
 本文件说明从零开始把「合流 AI」跑起来的每一个步骤，包含排错方法。
 全部操作都在 Windows 上完成；后端不需要联网，前端构建需要联网装一次依赖。
@@ -26,10 +26,14 @@ D:\competition\
   │    │    ├─ data\          H2 数据库（自动生成）
   │    │    ├─ run.cmd        Windows 启动脚本
   │    │    └─ README.txt
+  │    ├─ deepseek-api\       真实 DeepSeek 模型启动副本（可选）
   │    ├─ src\                后端 Java 源码
   │    └─ pom.xml             Maven 构建文件
+  ├─ rag-service\             ← 【RAG】Python 文档解析 / 向量检索服务（可选，已内置 Python 3.12）
+  ├─ desktop\                 ← 【桌面客户端】Electron 桌面应用（可选）
   ├─ docs\                    架构、AI 技术、产品方案文档
   ├─ archive\                 旧版原型归档（不再维护，可忽略）
+  ├─ start-all.cmd            一键启动（前后端同时起，双击即用）
   ├─ README.md                项目说明
   └─ 使用文档.txt             本文件
 
@@ -52,8 +56,12 @@ D:\competition\
 token 怎么拿、程序怎么调用，见第四章。
 
 
-三、启动后端（每一步都写清楚）
+三、启动后端
 --------------------------------
+★ 最简单：双击根目录 start-all.cmd，一键同时启动前端 + 后端，并自动打开浏览器。
+  只需本机已装 Node.js 18+；前端依赖 node_modules 已随目录提供，无需再装。
+  只有想单独调试某一端、或改代码看热更新时，才用下面手动分步步骤。
+
 前置条件：无。后端自带 Java 17，不需要你电脑装过 Java，也不需要联网。
 
 第 1 步：打开 backend\dist 目录
@@ -178,7 +186,7 @@ token 注意事项
     开发模式 npm run dev：Vite 自动转发 /api 到 8080，零配置。
     构建后部署到别处：
         http://你的地址/login.html?api=http://后端地址:8080/api/v1
-    或在页面里设置 window.HELITU_API_BASE = 'http://localhost:8080/api/v1'
+    或在页面里设置 window.HELIU_API_BASE = 'http://localhost:8080/api/v1'
     （登录成功后前端会把 token 存进浏览器 sessionStorage，
      之后的请求自动加 Authorization: Bearer 头，无需手工处理）
 
@@ -246,17 +254,48 @@ H2 数据库   ：http://localhost:8080/h2-console
 
 八、切换到 DeepSeek 真实模型（可选）
 --------------------------------
-默认用 Demo 模型（不需要密钥）。想用 DeepSeek：
+默认用 Demo 模型（不需要密钥，离线可演示）。想用真实的 DeepSeek
+有两种方式，任选其一。
 
-第 1 步：管理员身份打开 PowerShell
-第 2 步：执行
+【方式 A · .env 配置文件（推荐）】
+后端自带独立的 DeepSeek 启动目录：
+    D:\competition\backend\deepseek-api\
+它复用 backend\dist\app.jar，不复制代码，版本永远同步。
+
+第 1 步：复制配置模板
+    cd D:\competition\backend\deepseek-api
+    Copy-Item .env.example .env
+
+第 2 步：编辑 .env，填入真实 Key
+    notepad .env
+    把 DEEPSEEK_API_KEY=sk-your-key 改成你的真实 Key。
+    （.env 已在 .gitignore 中忽略，不会被提交，可放心保存 Key）
+
+第 3 步：启动
+    .\run-deepseek.cmd
+    启动脚本会自动读取 .env 并设为环境变量；缺少 Key 时直接报错，
+    不会静默降级到 Demo 模型。
+
+注意事项：
+    · 端口冲突：默认也是 8080。若演示版后端还在跑，先关掉它的
+      控制台窗口；或换端口启动：
+          .\run-deepseek.cmd --server.port=9090
+      前端接入地址相应改为 http://localhost:9090/api/v1
+    · 默认不创建演示账号（避免启动时调用模型产生费用），启动后是
+      空库、无法登录。需要演示账号时加参数：
+          .\run-deepseek.cmd --heliu.seed-demo-data=true
+    · 使用独立的数据库（deepseek-api\data\），与演示版数据互不相通
+    · macOS / Linux：sh run-deepseek.sh
+
+【方式 B · 临时环境变量（不改任何文件）】
+管理员 PowerShell 执行：
     $env:HELIU_AI_PROVIDER='deepseek'
     $env:DEEPSEEK_API_KEY='你的 API Key'
-第 3 步：同一窗口启动后端
     D:
     cd \competition\backend\dist
     .\run.cmd
-没有 Key 时自动回退到 Demo 模型。
+窗口关闭后失效。没有 Key 时自动回退到 Demo 模型（方式 B 会静默
+降级，适合临时测试）。
 
 
 九、想改代码重新构建（可选）
@@ -280,3 +319,94 @@ mvnw.cmd 首次运行会下载 Maven；构建出的 jar 自动同步到 dist\app
     Remove-Item -Recurse -Force "D:\competition\backend\dist\data"
 
 执行后所有登录中的 token 也会全部失效，需要重新登录。
+
+
+十一、桌面客户端（可选）
+--------------------------------
+桌面客户端把「前端 + 后端」装进一个窗口，双击即可使用，不用手动开浏览器、
+不用手动跑后端。适合做演示、答辩或给非技术同学用。
+
+目录：D:\competition\desktop\
+
+前置条件：
+    · Node.js 18+（与前端一致）
+    · 首次 npm install 需要联网下载 Electron（约 100 MB，仅一次）
+
+第 1 步：先构建前端（保证 frontend\dist\ 是最新的）
+    cd D:\competition\frontend
+    npm run build
+
+第 2 步：安装并启动桌面客户端
+    cd D:\competition\desktop
+    npm install
+    npm start
+
+启动后客户端会自动做三件事：
+    1) 在后台启动本地后端 backend\dist\app.jar（优先用自带 jdk-17）
+    2) 起一个本地静态服务托管 frontend\dist\
+    3) 打开桌面窗口，连上 http://localhost:8080/api/v1
+
+    窗口关闭时客户端会自动把后端一起关掉，不残留 java 进程。
+
+不想自动启动后端 / 想连远程后端：
+    设置环境变量后启动：
+        HELIU_NO_BACKEND=1                     # 不自动拉起本地后端
+        HELIU_API_BASE=http://192.168.1.10:8080/api/v1   # 连指定后端
+    只有 api 地址是 localhost / 127.0.0.1 时才会尝试自动启动本地后端，
+    指向远程地址时只连不启。
+
+打包成独立 exe（可选，需要联网下载 electron-builder）：
+    cd D:\competition\desktop
+    npm run dist
+    产物在 desktop\release\ 里（portable 单文件版 + 安装版）。
+    详见 desktop\README.md。
+
+
+十二、RAG 检索服务（可选）
+--------------------------------
+rag-service\ 是一个独立的 Python 检索服务（sidecar），负责把文档交给 Docling
+真实解析、向量化、混合检索和带页码引用的问答。默认演示不需要它——后端内置了
+Demo 检索，离线也能演示完整闭环。想跑「真实向量检索 + 真模型问答」时才启动它。
+
+前置条件：
+    · Python 3.12 或更高（本项目已内置 python312\ 运行时 + 全部依赖，约 2.3 GB，
+      无需再装 Python、无需联网 pip，启动脚本会自动优先使用它）
+    · Ollama（本项目未打包、需另行安装），并提前下载两个模型（合计约 7~8 GB）：
+        ollama pull qwen3-embedding:4b
+        ollama pull qwen3:8b
+
+说明：
+    · 只内置了 Python 3.12，未内置 Ollama 和模型。首次需在有网的机器上装好
+      Ollama 并 pull 完两个模型；模型拉好后，断网也能照常运行。
+    · 不装 Ollama 也能启动 rag-service，但 /readyz 会返回 503（无法真实做
+      向量化/问答），此时后端会自动用内置 Demo 检索兜底，三条演示闭环不受影响。
+
+第 1 步：复制配置模板
+    cd D:\competition\rag-service
+    Copy-Item .env.example .env
+
+第 2 步：启动（首次会自动创建 .venv 并安装依赖，耗时较长、体积较大；
+        已内置 python312\ 时直接用它，跳过装依赖，离线即可跑）
+    .\scripts\start.cmd
+    或双击 scripts\start.cmd。
+
+第 3 步：确认启动
+    服务信息  http://localhost:8000/
+    健康检查  http://localhost:8000/health
+    接口文档  http://localhost:8000/docs
+
+常用参数：
+    .\scripts\start.ps1 -CheckOnly       # 只自检 Python、依赖和 Ollama
+    .\scripts\start.ps1 -Port 8001       # 换端口
+    .\scripts\start.ps1 -Reinstall       # 重建依赖环境
+
+与后端集成（让 Java 后端调用它做真实 RAG）：
+    $env:HELIU_RAG_BASE_URL='http://localhost:8000'
+    $env:HELIU_RAG_API_KEY='与 rag-service\.env 保持一致（可留空）'
+    .\backend\dist\run.cmd
+    详细字段映射、权限边界和 API 见 rag-service\README.md。
+
+排错：
+    /health 返回 degraded：先确认 Ollama 已启动，且两个模型都在
+        http://localhost:11434/api/tags 里。
+    /readyz 返回 503：服务进程正常，但当前不能可靠完成向量化或问答。

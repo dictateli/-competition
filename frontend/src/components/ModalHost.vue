@@ -18,7 +18,7 @@
           <template v-else-if="modal.type === 'meeting'">
             <label class="form-label">会议主题</label>
             <input v-model="meetingTitle" class="form-input" />
-            <div class="generated-note mt-16"><h4><app-icon name="video" :size="14"></app-icon> Jitsi Meet 视频会议</h4><p>确认后将在当前页面直接创建并进入 Jitsi 会议室，不会跳转到 Jitsi 官网。会议结束后回到工作台即可回听原声。</p></div>
+            <div class="generated-note mt-16"><h4><app-icon name="video" :size="14"></app-icon> Jitsi Meet 视频会议</h4><p>确认后将在当前页面直接创建并进入 Jitsi 会议室，不会跳转到 Jitsi 官网。会议工作台支持录制本机麦克风，也可导入已有会议录音进行回听。</p></div>
             <div class="empty-line"></div>
             <p class="muted tiny mb-0">进入会议室时，请允许浏览器访问摄像头和麦克风。</p>
           </template>
@@ -144,7 +144,7 @@ export default defineComponent({
           <template v-else-if="modal.type === 'meeting'">
             <label class="form-label">会议主题</label>
             <input v-model="meetingTitle" class="form-input" />
-            <div class="generated-note mt-16"><h4><app-icon name="video" :size="14"></app-icon> Jitsi Meet 视频会议</h4><p>确认后将在当前页面直接创建并进入 Jitsi 会议室，不会跳转到 Jitsi 官网。会议结束后回到工作台即可回听原声。</p></div>
+            <div class="generated-note mt-16"><h4><app-icon name="video" :size="14"></app-icon> Jitsi Meet 视频会议</h4><p>确认后将在当前页面直接创建并进入 Jitsi 会议室，不会跳转到 Jitsi 官网。会议工作台支持录制本机麦克风，也可导入已有会议录音进行回听。</p></div>
             <div class="empty-line"></div>
             <p class="muted tiny mb-0">进入会议室时，请允许浏览器访问摄像头和麦克风。</p>
           </template>

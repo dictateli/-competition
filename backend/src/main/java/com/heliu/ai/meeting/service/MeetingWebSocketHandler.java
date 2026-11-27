@@ -97,15 +97,10 @@ public class MeetingWebSocketHandler extends TextWebSocketHandler {
     }
 
     private String workspaceId(WebSocketSession session) {
-        String query = session.getUri() == null ? null : session.getUri().getQuery();
-        if (query == null || query.isBlank()) return WorkspaceContext.DEFAULT_WORKSPACE;
-        for (String part : query.split("&")) {
-            if (part.startsWith("workspaceId=")) {
-                String value = part.substring("workspaceId=".length());
-                return value.isBlank() ? WorkspaceContext.DEFAULT_WORKSPACE : value;
-            }
-        }
-        return WorkspaceContext.DEFAULT_WORKSPACE;
+        Object value = session.getAttributes().get("workspaceId");
+        return value == null || value.toString().isBlank()
+                ? WorkspaceContext.DEFAULT_WORKSPACE
+                : value.toString();
     }
 
     private String meetingId(WebSocketSession session) {

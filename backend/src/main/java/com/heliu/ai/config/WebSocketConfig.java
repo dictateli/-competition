@@ -10,13 +10,20 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 @EnableWebSocket
 public class WebSocketConfig implements WebSocketConfigurer {
     private final MeetingWebSocketHandler meetingWebSocketHandler;
+    private final WebSocketAuthInterceptor webSocketAuthInterceptor;
 
-    public WebSocketConfig(MeetingWebSocketHandler meetingWebSocketHandler) {
+    public WebSocketConfig(
+            MeetingWebSocketHandler meetingWebSocketHandler,
+            WebSocketAuthInterceptor webSocketAuthInterceptor
+    ) {
         this.meetingWebSocketHandler = meetingWebSocketHandler;
+        this.webSocketAuthInterceptor = webSocketAuthInterceptor;
     }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(meetingWebSocketHandler, "/ws/meetings/*").setAllowedOriginPatterns("*");
+        registry.addHandler(meetingWebSocketHandler, "/ws/meetings/*")
+                .addInterceptors(webSocketAuthInterceptor)
+                .setAllowedOriginPatterns("*");
     }
 }

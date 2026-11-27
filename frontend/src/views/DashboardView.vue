@@ -3,7 +3,7 @@
       <div class="page-head">
         <div>
           <div class="eyebrow">工作台 · {{ todayLabel }}</div>
-          <h1 class="page-title">早上好，林然。</h1>
+          <h1 class="page-title">早上好，{{ userName }}。</h1>
           <p class="page-subtitle">AI 已阅读你今天的 3 场会议、12 条项目更新和 28 份相关文档，并整理出最值得关注的 3 件事。</p>
         </div>
         <div class="head-actions">
@@ -124,10 +124,16 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from 'vue';
+import { defineComponent, type PropType } from 'vue';
 
 export default defineComponent({
-  props: { tasks: { type: Array, default: function () { return []; } } },
+  props: {
+    tasks: {
+      type: Array as PropType<any[]>,
+      default: function () { return []; }
+    },
+    userName: { type: String, default: '朋友' }
+  },
   data: function () { return { command: '' }; },
   computed: {
     todayLabel: function () {
@@ -149,7 +155,7 @@ export default defineComponent({
       <div class="page-head">
         <div>
           <div class="eyebrow">工作台 · {{ todayLabel }}</div>
-          <h1 class="page-title">早上好，林然。</h1>
+          <h1 class="page-title">早上好，{{ userName }}。</h1>
           <p class="page-subtitle">AI 已阅读你今天的 3 场会议、12 条项目更新和 28 份相关文档，并整理出最值得关注的 3 件事。</p>
         </div>
         <div class="head-actions">

@@ -35,6 +35,14 @@ if (-not (Test-Path -LiteralPath $jar)) {
     throw "Backend jar not found: $jar"
 }
 
+# 优先使用离线包自带的 JDK 17，与 dist\run.cmd 保持一致，避免依赖系统安装的 Java。
+$bundledJava = Join-Path $root "..\dist\jdk-17\bin\java.exe"
+if (Test-Path -LiteralPath $bundledJava) {
+    $javaCmd = $bundledJava
+} else {
+    $javaCmd = "java"
+}
+
 Write-Host "Starting Heliu AI with DeepSeek API..."
 Write-Host "Provider: deepseek"
 Write-Host "Model:    $env:DEEPSEEK_MODEL"
@@ -43,7 +51,7 @@ Write-Host "Data dir: $(Join-Path $root 'data')"
 
 Push-Location $root
 try {
-    & java -jar $jar "--server.port=$Port" "--heliu.seed-demo-data=false" "--spring.config.additional-location=optional:file:./config/" @args
+    & $javaCmd -jar $jar "--server.port=$Port" "--heliu.seed-demo-data=false" "--spring.config.additional-location=optional:file:./config/" @args
 } finally {
     Pop-Location
 }

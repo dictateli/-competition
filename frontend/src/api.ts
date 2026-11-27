@@ -1,6 +1,5 @@
 // 合流 AI 前端 API 客户端（TypeScript 版）。
-// 未配置 window.HELIU_API_BASE 时 enabled() 返回 false，界面自动降级为内置演示数据，
-// 因此离线原型（直接打开页面）依然可用。
+// 开发服务器和同源部署默认使用 /api/v1；file:// 打开页面时自动使用离线演示数据。
 
 export class ApiException extends Error {
   status?: number;
@@ -28,9 +27,13 @@ declare global {
 (function resolveApiBase() {
   try {
     const fromUrl = new URLSearchParams(window.location.search).get('api');
-    if (fromUrl) window.HELIU_API_BASE = fromUrl.replace(/\/+$/, '');
+    const configured = fromUrl || window.HELIU_API_BASE || '';
+    const inferred = window.location.protocol === 'http:' || window.location.protocol === 'https:'
+      ? '/api/v1'
+      : '';
+    window.HELIU_API_BASE = String(configured || inferred).replace(/\/+$/, '');
   } catch (e) {
-    // 非法查询参数，忽略即可。
+    window.HELIU_API_BASE = '';
   }
 })();
 
@@ -62,6 +65,19 @@ function authHeaders(): Record<string, string> {
   const t = token();
   if (t) h['Authorization'] = 'Bearer ' + t;
   return h;
+}
+
+function websocket(path: string): string {
+  if (!enabled() || !path) return '';
+  const endpoint = new URL(path, window.location.origin);
+  const api = new URL(base(), window.location.origin);
+  api.protocol = api.protocol === 'https:' ? 'wss:' : 'ws:';
+  api.pathname = api.pathname.replace(/\/api\/v1\/?$/, '');
+  api.pathname = api.pathname.replace(/\/$/, '') + endpoint.pathname;
+  api.search = endpoint.search;
+  const accessToken = token();
+  if (accessToken) api.searchParams.set('access_token', accessToken);
+  return api.toString();
 }
 
 function unwrap(response: Response): Promise<any> {
@@ -128,8 +144,14 @@ export const HeliuApi = {
   post: (path: string, body?: unknown) => request('POST', path, body),
   patch: (path: string, body?: unknown) => request('PATCH', path, body),
   del: (path: string) => request('DELETE', path),
+  async download(path: string): Promise<Blob> {
+    const response = await fetch(base() + path, { headers: authHeaders(), cache: 'no-store' });
+    if (!response.ok) throw new ApiException('无法加载会议原声 HTTP ' + response.status, response.status);
+    return response.blob();
+  },
   upload: (path: string, formData: FormData) => upload(path, formData),
-  stream: (path: string, body: unknown, handlers: StreamHandlers) => streamRequest('POST', path, body, handlers)
+  stream: (path: string, body: unknown, handlers: StreamHandlers) => streamRequest('POST', path, body, handlers),
+  ws: (path: string) => websocket(path)
 };
 
 window.HeliuApi = HeliuApi;

@@ -6,7 +6,7 @@
           <div class="brand-copy"><div class="brand-name">合流<em> AI</em></div><div class="brand-sub">Workflow OS</div></div>
         </div>
         <div class="workspace-switcher-wrap">
-          <button class="workspace-switcher" :aria-expanded="String(workspaceMenuOpen)" @click="workspaceMenuOpen = !workspaceMenuOpen">
+          <button class="workspace-switcher" :aria-expanded="workspaceMenuOpen" @click="workspaceMenuOpen = !workspaceMenuOpen">
             <div class="workspace-avatar">{{ currentWorkspace.name.charAt(0) }}</div>
             <div class="workspace-copy"><div class="workspace-name">{{ currentWorkspace.name }}</div><div class="workspace-meta">{{ currentWorkspace.meta }}</div></div>
             <app-icon name="chevronDown" :size="15"></app-icon>
@@ -35,8 +35,8 @@
           <button @click="navigate('automation')">查看详情</button>
         </div>
         <div class="sidebar-footer">
-          <div class="user-avatar">林</div>
-          <div class="sidebar-footer-copy"><div class="sidebar-footer-name">林然</div><div class="sidebar-footer-role">产品负责人</div></div>
+          <div class="user-avatar">{{ userAvatar }}</div>
+          <div class="sidebar-footer-copy"><div class="sidebar-footer-name">{{ userName }}</div><div class="sidebar-footer-role">{{ userRole }}</div></div>
           <app-icon name="more" :size="16"></app-icon>
         </div>
       </aside>
@@ -46,7 +46,7 @@
       <section class="main-column">
         <header class="topbar">
           <button class="icon-button mobile-menu" title="打开导航" aria-label="打开导航" @click="mobileSidebar = true"><app-icon name="menu"></app-icon></button>
-          <button class="icon-button" :title="sidebarCollapsed ? '展开侧栏' : '收窄侧栏'" :aria-label="sidebarCollapsed ? '展开侧栏' : '收窄侧栏'" :aria-expanded="String(!sidebarCollapsed)" @click="sidebarCollapsed = !sidebarCollapsed"><app-icon name="panel"></app-icon></button>
+          <button class="icon-button" :title="sidebarCollapsed ? '展开侧栏' : '收窄侧栏'" :aria-label="sidebarCollapsed ? '展开侧栏' : '收窄侧栏'" :aria-expanded="!sidebarCollapsed" @click="sidebarCollapsed = !sidebarCollapsed"><app-icon name="panel"></app-icon></button>
                     <div class="global-search" :class="{ 'has-results': searchOpen }">
             <app-icon name="search"></app-icon>
             <input v-model="search" @input="scheduleSearch" @focus="search && scheduleSearch()" @keydown.enter="runSearch" aria-label="全局搜索" placeholder="搜索任务、文档、会议或向 AI 提问…" />
@@ -70,7 +70,7 @@
               class="icon-button"
               :title="unreadCount ? ('通知 · ' + unreadCount + ' 条未读') : '通知'"
               :aria-label="unreadCount ? ('通知，' + unreadCount + ' 条未读') : '通知'"
-              :aria-expanded="String(notificationOpen)"
+              :aria-expanded="notificationOpen"
               @click.stop="toggleNotifications"
             >
               <app-icon name="bell"></app-icon>
@@ -95,7 +95,7 @@
           </div>
           <button class="icon-button copilot-toggle" @click="copilotOpen = !copilotOpen"><app-icon name="spark"></app-icon><span>{{ copilotOpen ? '收起 Copilot' : '唤起 Copilot' }}</span></button>
         </header>
-        <component :is="currentComponent" :key="viewKey" :tasks="tasks" :meeting-id="activeMeetingId" :initial-prompt="generationPrompt" @navigate="navigate" @open-modal="openModal" @toast="showToast" @send-command="sendCommand" @task-move="moveTask" @convert-actions="convertActions" @meeting-created="activeMeetingId = $event" @prompt-consumed="generationPrompt = ''"></component>
+        <component :is="currentComponent" :key="viewKey" :tasks="tasks" :user-name="userName" :meeting-id="activeMeetingId" :initial-prompt="generationPrompt" @navigate="navigate" @open-modal="openModal" @toast="showToast" @send-command="sendCommand" @task-move="moveTask" @convert-actions="convertActions" @meeting-created="activeMeetingId = $event" @prompt-consumed="generationPrompt = ''"></component>
       </section>
 
       <copilot-panel v-if="copilotOpen" :messages="messages" @close="copilotOpen = false" @send="sendChat" @execute="executeAction" @open-source="openSearchResult"></copilot-panel>
@@ -109,7 +109,7 @@
         @close="closeJitsiMeeting"
         @toast="showToast"
       ></jitsi-meeting>
-      <global-modal :modal="modal" @close="closeModal" @submit="handleModalSubmit"></global-modal>
+      <modal-host :modal="modal" @close="closeModal" @submit="handleModalSubmit"></modal-host>
     </div>
 </template>
 
@@ -119,38 +119,41 @@ import { defineComponent } from 'vue';
 export default defineComponent({data: function () {
     return {
      currentView: 'dashboard',
+      userName: '林然',
+      userRole: '产品负责人',
+      userAvatar: '林',
       sidebarCollapsed: true,
      mobileSidebar: false,
       copilotOpen: false,
-      copilotConversationId: null,
+      copilotConversationId: null as string | null,
       generationPrompt: '',
-     modal: null,
+     modal: null as any,
       search: '',
       searchOpen: false,
       searchBusy: false,
-      searchResults: [],
+      searchResults: [] as any[],
       searchError: '',
-      searchTimer: null,
+      searchTimer: null as number | null,
       toastMessage: '',
-      toastTimer: null,
-      jitsiMeeting: null,
+      toastTimer: null as number | null,
+      jitsiMeeting: null as any,
       jitsiDomain: window.HELIU_JITSI_DOMAIN || 'meet.jit.si',
       workspaceId: window.HELIU_WORKSPACE_ID || 'ws-demo',
       workspaceMenuOpen: false,
       workspaces: [
         { id: 'ws-demo', name: '星海产品中心', meta: '企业空间 · 24 位成员', current: true },
         { id: 'ws-growth', name: '增长实验室', meta: '企业空间 · 9 位成员', current: false }
-      ],
-      projectId: null,
-      activeMeetingId: null,
+      ] as any[],
+      projectId: null as string | null,
+      activeMeetingId: null as string | null,
       apiReady: false,
       viewKey: 0,
       notificationOpen: false,
-      notifications: [],
+      notifications: [] as any[],
       unreadCount: 0,
       notificationsBusy: false,
       notificationsError: '',
-      notificationTimer: null,
+      notificationTimer: null as number | null,
       navGroups: [
         { label: '工作空间', items: [
           { id: 'dashboard', label: 'AI 工作台', icon: 'home' },
@@ -168,7 +171,7 @@ export default defineComponent({data: function () {
         { role: 'assistant', text: '<p>早上好，林然。我已同步今天的会议和项目变化。</p><p>最值得关注的是：<strong>星海计划新增的数据导出需求可能影响 3 天排期</strong>，建议在今天 10:30 的评审会上先确认范围和优先级。</p>', time: '08:52' },
         { role: 'user', text: '帮我看看还有哪些关键阻塞？', time: '08:54' },
         { role: 'assistant', text: '<p>目前有 2 项：</p><p>1. 设计资源冲突，可能阻塞 3 个下游任务；<br />2. 客户续约方案缺少 ROI 测算。</p><p>我可以把上面的处理建议直接转成任务：</p>', time: '08:54', action: { title: '建议创建的行动', items: ['周一前完成范围与资源评估', '补齐客户续约 ROI 数据'] } }
-      ],
+      ] as any[],
       tasks: [
         { id: 1, title: '确认第二阶段范围变更', desc: '补充技术方案和资源影响评估', type: '产品决策', project: '星海计划', owner: '林然', due: '今天', status: 'todo', tone: 'coral', color: '#ff7657', ai: 'AI 建议优先处理' },
         { id: 2, title: '整理数据导出需求清单', desc: '汇总客户访谈中的场景与优先级', type: '客户研究', project: '客户成功', owner: '周可', due: '明天', status: 'todo', tone: '', color: '#667dff' },
@@ -176,7 +179,7 @@ export default defineComponent({data: function () {
         { id: 4, title: '设计高保真交互稿', desc: '第二阶段核心工作流', type: '设计交付', project: '星海计划', owner: '陈默', due: '9月19日', status: 'doing', tone: '', color: '#a9dc3e' },
         { id: 5, title: '完成客户访谈记录结构化', desc: '7 家重点客户访谈已完成', type: '客户研究', project: '客户成功', owner: '李慧', due: '已完成', status: 'done', tone: '' },
         { id: 6, title: '发布增长实验复盘', desc: '已同步至项目知识库', type: '项目复盘', project: '增长实验', owner: '周可', due: '已完成', status: 'done', tone: '' }
-      ]
+      ] as any[]
     };
   },
   computed: {
@@ -331,10 +334,24 @@ export default defineComponent({data: function () {
       return !!(window.HeliuApi && window.HeliuApi.enabled());
     },
     loadWorkspaces: function () {
-      if (!this.apiEnabled()) return;
+      if (!this.apiEnabled()) return Promise.resolve();
       var self = this;
-      window.HeliuApi.get('/workspaces').then(function (list) {
+      return window.HeliuApi.get('/workspaces').then(function (list) {
         if (list && list.length) self.workspaces = list;
+      }).catch(function () { });
+    },
+    loadCurrentUser: function () {
+      if (!this.apiEnabled()) return Promise.resolve();
+      var self = this;
+      return window.HeliuApi.get('/me').then(function (user) {
+        if (!user) return;
+        self.userName = user.name || self.userName;
+        self.userRole = user.role || self.userRole;
+        self.userAvatar = self.userName.charAt(0);
+        if (user.workspaceId) {
+          self.workspaceId = user.workspaceId;
+          window.HELIU_WORKSPACE_ID = user.workspaceId;
+        }
       }).catch(function () { });
     },
     switchWorkspace: function (ws) {
@@ -399,10 +416,10 @@ export default defineComponent({data: function () {
     },
     formatDue: function (dateText) {
       if (!dateText) return '待定';
-      var today = new Date();
+      var today: Date = new Date();
       today.setHours(0, 0, 0, 0);
-      var due = new Date(dateText + 'T00:00:00');
-      var diff = Math.round((due - today) / 86400000);
+      var due: Date = new Date(dateText + 'T00:00:00');
+      var diff: number = Math.round((due.getTime() - today.getTime()) / 86400000);
       if (diff === 0) return '今天';
       if (diff === 1) return '明天';
       if (diff < 0) return '已逾期 ' + Math.abs(diff) + ' 天';
@@ -659,10 +676,13 @@ export default defineComponent({data: function () {
   },
   mounted: function () {
     document.title = '合流 AI · 协同办公工作流中枢';
-    this.loadWorkspaces();
-    this.hydrateFromBackend();
-    this.loadUnreadCount();
     var self = this;
+    this.loadCurrentUser()
+      .then(function () { return self.loadWorkspaces(); })
+      .then(function () {
+        self.hydrateFromBackend();
+        self.loadUnreadCount();
+      });
     this.notificationTimer = window.setInterval(function () { self.loadUnreadCount(); }, 30000);
     this.closeNotificationsOnOutsideClick = function (event) {
       if (!self.notificationOpen) return;
@@ -679,7 +699,7 @@ export default defineComponent({data: function () {
     window.addEventListener('keydown', function (event) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        var input = document.querySelector('.global-search input');
+        var input = document.querySelector('.global-search input') as HTMLInputElement | null;
         if (input) input.focus();
       }
       if (event.key === 'Escape') { self.modal = null; self.mobileSidebar = false; self.searchOpen = false; self.notificationOpen = false; }

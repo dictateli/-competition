@@ -44,6 +44,18 @@
 <script lang="ts">
 import { defineComponent } from 'vue';
 
+interface JitsiExternalApi {
+  addEventListener(event: string, handler: () => void): void;
+  executeCommand(command: string): void;
+  dispose(): void;
+}
+
+declare global {
+  interface Window {
+    JitsiMeetExternalAPI?: new (domain: string, options: Record<string, unknown>) => JitsiExternalApi;
+  }
+}
+
 export default defineComponent({
   props: {
     room: { type: String, required: true },
@@ -54,11 +66,11 @@ export default defineComponent({
   },
   data: function () {
     return {
-      api: null,
+      api: null as JitsiExternalApi | null,
       loading: true,
       error: '',
       participantCount: 1,
-      scriptPromise: null
+      scriptPromise: null as Promise<typeof window.JitsiMeetExternalAPI> | null
     };
   },
   computed: {
@@ -112,7 +124,7 @@ export default defineComponent({
         if (!self.$refs.container) throw new Error('Jitsi container unavailable');
         self.api = new JitsiMeetExternalAPI(self.domain, {
           roomName: self.room,
-          parentNode: self.$refs.container,
+          parentNode: self.$refs.container as HTMLElement,
           width: '100%',
           height: '100%',
           userInfo: { displayName: self.userName },

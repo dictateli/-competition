@@ -217,7 +217,7 @@ X-Workspace-Id: ws-demo
 
 | 环境 | profile | 接口鉴权 | 在线接口文档 | H2 控制台 | CORS |
 |---|---|---|---|---|---|
-| 演示 / 开发 | `demo`（默认） | 全部放行 | 开启 | 开启 | 允许任意来源（不带凭据） |
+| 演示 / 开发 | `demo`（默认） | 登录/注册等公开接口放行，其余需 token | 开启 | 开启 | 允许任意来源（不带凭据） |
 | 生产 | `prod` | 需要认证 | 关闭 | 关闭 | 由 `CORS_ALLOWED_ORIGINS` 指定 |
 
 启动生产配置：
@@ -261,4 +261,26 @@ $env:DEEPSEEK_MODEL='deepseek-chat'
 ```
 
 如果未提供 API Key，后端会自动降级为 Demo 模型，不会阻止比赛演示。
+
+## haiku.rag 检索服务
+
+默认仍使用离线 Demo RAG。需要启用真实文档解析、混合检索和页码引用时，先启动
+[`../rag-service`](../rag-service)，再设置：
+
+```powershell
+$env:HELIU_RAG_ENABLED='true'
+$env:HELIU_RAG_BASE_URL='http://localhost:8000'
+# 如 rag-service/.env 设置了 HELIU_RAG_API_KEY，则保持相同值
+$env:HELIU_RAG_API_KEY=''
+.\dist\run.cmd
+```
+
+启用后：
+
+- 文档上传仍保留 Java/Tika 的摘要与风险分析，同时写入 haiku.rag 索引。
+- 文档问答和知识库问答优先调用 `/ask`，失败时自动降级到 Java 演示检索。
+- 删除文档时同步删除 RAG 索引。
+- WebSocket 会议转写必须携带登录 Token，不再信任客户端传入的 workspace。
+
+服务不可用时不会导致整个后端启动失败，日志会记录降级原因。
 

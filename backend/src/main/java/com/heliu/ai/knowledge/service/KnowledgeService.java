@@ -4,6 +4,7 @@ import com.heliu.ai.ai.api.AiAnswer;
 import com.heliu.ai.ai.api.AiRequest;
 import com.heliu.ai.ai.api.LargeLanguageModel;
 import com.heliu.ai.ai.api.RetrievalService;
+import com.heliu.ai.common.BusinessException;
 import com.heliu.ai.common.WorkspaceContext;
 import com.heliu.ai.document.domain.DocumentEntity;
 import com.heliu.ai.document.domain.DocumentRepository;
@@ -103,8 +104,16 @@ public class KnowledgeService {
     @Transactional(readOnly = true)
     public KnowledgeDtos.AskResponse ask(KnowledgeDtos.AskRequest request) {
         if (request.contextIds() != null && !request.contextIds().isEmpty()) {
+            List<String> accessibleIds = documentRepository
+                    .findAllByWorkspaceIdAndIdIn(WorkspaceContext.current(), request.contextIds())
+                    .stream()
+                    .map(DocumentEntity::getId)
+                    .toList();
+            if (accessibleIds.isEmpty()) {
+                throw new BusinessException("指定文档不存在或无权访问", 404);
+            }
             return fromAiAnswer(retrievalService.answer(new AiRequest(
-                    request.question().trim(), WorkspaceContext.current(), request.contextIds()
+                    request.question().trim(), WorkspaceContext.current(), accessibleIds
             )));
         }
         List<DocumentEntity> documents = documentRepository.findAllByWorkspaceIdOrderByCreatedAtDesc(WorkspaceContext.current());

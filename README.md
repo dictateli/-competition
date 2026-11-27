@@ -6,7 +6,7 @@
 
 ## 快速预览
 
-前端位于 `frontend/`（Vue 3 + Vite + TypeScript），需要本机安装 Node.js 16+：
+前端位于 `frontend/`（Vue 3 + Vite + TypeScript），需要本机安装 Node.js 18+：
 
 ```powershell
 cd D:\competition\frontend
@@ -21,7 +21,7 @@ npm run build    # 产物输出到 frontend/dist/（login.html / app.html 双入
 npm run preview  # 本地预览构建产物
 ```
 
-会议工作台已接入 Jitsi Meet：点击“开始新会议”后直接在当前页面创建并进入官方 `meet.jit.si` 会议室，不需要跳转官网，也没有额外的登录或主持控制流程。回听使用浏览器语音合成按转写时间轴播放，并支持点击任意发言从该处继续回听。
+会议工作台已接入 Jitsi Meet：点击“开始新会议”后直接在当前页面创建并进入官方 `meet.jit.si` 会议室，不需要跳转官网，也没有额外的登录或主持控制流程。在会议工作台点击“开始麦克风录音”，停止后原声会保存到后端。也可以为所选会议导入已有录音（最大 50 MB）。有原声时，点击发言可跳到对应时间。麦克风录音采集本机输入，完整的远端会议音轨可通过导入会议录音回听。
 
 ## 连接后端（可选）
 
@@ -72,7 +72,10 @@ AI 能力服务层（大语言模型 / RAG / 语音识别）
 │  └─ vite.config.ts          # 构建与开发代理配置
 ├─ backend/                   # Spring Boot 3 后端
 │  ├─ src/                    # 源码
-│  └─ dist/                   # 免安装运行包（app.jar + run.cmd）
+│  ├─ dist/                   # 免安装运行包（app.jar + run.cmd）
+│  └─ deepseek-api/           # 真实 DeepSeek 模型启动副本（可选）
+├─ rag-service/               # Python RAG 检索服务 sidecar（可选）
+├─ desktop/                   # Electron 桌面客户端（可选）
 ├─ archive/                   # 历史原型归档（不再维护）
 └─ docs/                      # 架构与产品方案
 ```
@@ -149,3 +152,22 @@ $env:DEEPSEEK_API_KEY='你的 API Key'
 ```
 
 AI 写作、Copilot、知识问答和工作流生成都会使用同一个模型适配层；没有 Key 时自动回退 Demo。
+
+## 桌面客户端
+
+`desktop/` 提供 Electron 桌面客户端，把前端与后端装进一个窗口，双击即可使用（自动启动后端、自动连接）：
+
+```powershell
+cd D:\competition\frontend
+npm run build            # 先确保 frontend/dist 是最新构建
+
+cd D:\competition\desktop
+npm install              # 首次联网下载 Electron
+npm start                # 启动桌面客户端
+```
+
+打包独立 exe：`npm run dist`（产物在 `desktop/release/`）。详见 [`desktop/README.md`](desktop/README.md)。
+
+## RAG 检索服务（可选）
+
+`rag-service/` 是 Python RAG sidecar，用 Docling 真实解析文档、向量化并做带引用问答。默认演示不需要它（后端内置 Demo 检索）。需要 Python 3.12+ 与 Ollama（`qwen3-embedding:4b`、`qwen3:8b`）。详见 [`rag-service/README.md`](rag-service/README.md)。

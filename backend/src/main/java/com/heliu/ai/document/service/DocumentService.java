@@ -6,6 +6,7 @@ import com.heliu.ai.ai.api.AiAnswer;
 import com.heliu.ai.ai.api.AiRequest;
 import com.heliu.ai.ai.api.LargeLanguageModel;
 import com.heliu.ai.ai.api.RetrievalService;
+import com.heliu.ai.ai.rag.HaikuRagClient;
 import com.heliu.ai.common.BusinessException;
 import com.heliu.ai.common.WorkspaceContext;
 import com.heliu.ai.document.api.DocumentDtos;
@@ -37,6 +38,7 @@ public class DocumentService {
     private final DocumentRepository documentRepository;
     private final LargeLanguageModel languageModel;
     private final RetrievalService retrievalService;
+    private final HaikuRagClient ragClient;
     private final NotificationService notificationService;
     private final ObjectMapper objectMapper;
 
@@ -44,12 +46,14 @@ public class DocumentService {
             DocumentRepository documentRepository,
             LargeLanguageModel languageModel,
             RetrievalService retrievalService,
+            HaikuRagClient ragClient,
             NotificationService notificationService,
             ObjectMapper objectMapper
     ) {
         this.documentRepository = documentRepository;
         this.languageModel = languageModel;
         this.retrievalService = retrievalService;
+        this.ragClient = ragClient;
         this.notificationService = notificationService;
         this.objectMapper = objectMapper;
     }
@@ -74,6 +78,15 @@ public class DocumentService {
         ));
         entity.ready(analysis.content(), DEFAULT_RISK_JSON);
         DocumentEntity saved = documentRepository.save(entity);
+        if (ragClient.enabled()) {
+            ragClient.ingest(
+                    WorkspaceContext.current(),
+                    saved.getId(),
+                    saved.getName(),
+                    file,
+                    text
+            );
+        }
         notificationService.notifyCurrent(
                 "文档分析完成",
                 "《" + saved.getName() + "》已完成摘要、风险识别与知识索引。",
@@ -126,6 +139,7 @@ public class DocumentService {
     public void delete(String documentId) {
         DocumentEntity document = requireDocument(documentId);
         documentRepository.delete(document);
+        ragClient.delete(document.getWorkspaceId(), document.getId());
     }
 
     @Transactional(readOnly = true)

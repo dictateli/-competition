@@ -1,0 +1,11 @@
+# 合流 AI · haiku.rag 检索服务依赖
+# 要求 Python 3.12+（haiku.rag 的硬性要求）
+#
+# 本服务只需要 Docling 解析和核心检索/问答能力。
+# 使用 slim 包避免安装未使用的 Cohere、Voyage 等重排依赖。
+haiku-rag-slim[docling]==0.111.0
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.32,<1.0
+python-multipart>=0.0.9
+httpx>=0.27,<1.0
+python-dotenv>=1.0,<2.0
