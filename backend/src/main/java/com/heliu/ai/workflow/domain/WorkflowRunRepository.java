@@ -7,5 +7,6 @@ import java.util.Optional;
 public interface WorkflowRunRepository extends JpaRepository<WorkflowRunEntity, String> {
     List<WorkflowRunEntity> findTop20ByWorkflowIdOrderByStartedAtDesc(String workflowId);
     List<WorkflowRunEntity> findTop20ByWorkspaceIdOrderByStartedAtDesc(String workspaceId);
+    long countByWorkspaceIdAndStatus(String workspaceId, String status);
     Optional<WorkflowRunEntity> findByIdAndWorkspaceId(String id, String workspaceId);
 }

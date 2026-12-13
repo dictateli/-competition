@@ -28,6 +28,7 @@ public class DashboardController {
     private final TaskRepository taskRepository;
     private final ProjectRepository projectRepository;
     private final WorkflowDefinitionRepository workflowRepository;
+    private final com.heliu.ai.workflow.domain.WorkflowRunRepository runs;
     private final NotificationService notificationService;
 
     public DashboardController(
@@ -36,6 +37,7 @@ public class DashboardController {
             TaskRepository taskRepository,
             ProjectRepository projectRepository,
             WorkflowDefinitionRepository workflowRepository,
+            com.heliu.ai.workflow.domain.WorkflowRunRepository runs,
             NotificationService notificationService
     ) {
         this.meetingRepository = meetingRepository;
@@ -43,6 +45,7 @@ public class DashboardController {
         this.taskRepository = taskRepository;
         this.projectRepository = projectRepository;
         this.workflowRepository = workflowRepository;
+        this.runs = runs;
         this.notificationService = notificationService;
     }
 
@@ -54,17 +57,17 @@ public class DashboardController {
         List<DocumentEntity> documents = documentRepository.findAllByWorkspaceIdOrderByCreatedAtDesc(workspaceId);
         List<ProjectEntity> projects = projectRepository.findAllByWorkspaceIdOrderByCreatedAtDesc(workspaceId);
         int workflows = workflowRepository.findAllByWorkspaceIdOrderByCreatedAtDesc(workspaceId).size();
-        int automated = tasks.size() + meetings.size() * 3 + documents.size() * 2 + workflows * 4;
-        int riskCount = (int) tasks.stream().filter(task -> task.getStatus() != TaskStatus.DONE && task.getRiskScore() >= 40).count();
-        int onTimeRate = Math.max(52, Math.min(99, 96 - riskCount * 6));
+        long automated = runs.countByWorkspaceIdAndStatus(workspaceId, "SUCCESS");
         return ApiResponse.ok(new DashboardResponse(
-                "早上好，林然。",
+                "工作概览",
                 focusItems(tasks),
                 new Metrics(
                         automated,
-                        String.format("%.1fh", automated * 0.17),
-                        onTimeRate,
-                        tasks.size(), meetings.size(), documents.size(), workflows
+                        null,
+                        null,
+                        tasks.size(), meetings.size(), documents.size(), workflows,
+                        (int) tasks.stream().filter(t -> t.getStatus() == TaskStatus.DONE).count(),
+                        (int) tasks.stream().filter(t -> t.getStatus() != TaskStatus.DONE && t.getDueDate() != null && t.getDueDate().isBefore(java.time.LocalDate.now())).count()
                 ),
                 projectHealth(projects, tasks),
                 signals(tasks, documents),
@@ -99,27 +102,22 @@ public class DashboardController {
                         task.getDueDate() == null ? "尽快" : task.getDueDate().toString()
                 ))
                 .toList();
-        if (!items.isEmpty()) return items;
-        return List.of(
-                new FocusItem("01", "确认星海计划第二阶段范围变更", "产品评审会 · 会直接影响本周开发排期", "10:30"),
-                new FocusItem("02", "补齐客户续约方案的 ROI 测算", "缺少 2 项关键数据 · AI 已标出引用位置", "今天"),
-                new FocusItem("03", "审批设计资源增补申请", "已阻塞 3 个下游任务", "尽快")
-        );
+        return items;
     }
 
     private ProjectHealth projectHealth(List<ProjectEntity> projects, List<TaskEntity> tasks) {
         if (!projects.isEmpty()) {
             ProjectEntity project = projects.get(0);
             List<TaskEntity> projectTasks = tasks.stream().filter(task -> task.getProjectId().equals(project.getId())).toList();
-            int score = Math.max(35, project.getProgress() + (projectTasks.isEmpty() ? 20 : 25));
+            int score = projectTasks.isEmpty() ? 0 : (int) Math.round(100.0 * projectTasks.stream().filter(t -> t.getStatus() == TaskStatus.DONE).count() / projectTasks.size());
             return new ProjectHealth(
-                    Math.min(98, score), project.getName(),
-                    project.getDescription() == null ? "AI 持续监测关键路径与资源冲突" : project.getDescription(),
+                    score, project.getName(),
+                    "任务完成率",
                     (int) projectTasks.stream().filter(task -> task.isMilestone() && task.getStatus() == TaskStatus.DONE).count(),
                     (int) projectTasks.stream().filter(TaskEntity::isMilestone).count()
             );
         }
-        return new ProjectHealth(78, "星海计划", "设计资源是当前主要风险", 0, 0);
+        return null;
     }
 
     private List<Signal> signals(List<TaskEntity> tasks, List<DocumentEntity> documents) {
@@ -139,13 +137,6 @@ public class DashboardController {
     }
 
     private List<ScheduleItem> schedule(List<MeetingEntity> meetings) {
-        if (meetings.isEmpty()) {
-            return List.of(
-                    new ScheduleItem("10:30", "星海计划产品评审", "腾讯会议 · 6 人参与", "AI 已生成会前简报"),
-                    new ScheduleItem("14:00", "客户续约策略沟通", "线上会议 · 4 人参与", "缺少 2 项材料"),
-                    new ScheduleItem("16:30", "增长实验复盘", "会议室 A · 5 人参与", "自动录制已开启")
-            );
-        }
         return meetings.stream().limit(4)
                 .map(meeting -> new ScheduleItem(
                         "已同步", meeting.getTitle(),
@@ -165,7 +156,7 @@ public class DashboardController {
             long unreadNotifications
     ) {}
     public record FocusItem(String index, String title, String reason, String time) {}
-    public record Metrics(int automatedItems, String savedHours, int onTimeRate, int tasks, int meetings, int documents, int workflows) {}
+    public record Metrics(long automatedItems, String savedHours, Integer onTimeRate, int tasks, int meetings, int documents, int workflows, int completedTasks, int overdueTasks) {}
     public record ProjectHealth(int score, String projectName, String note, int completedMilestones, int totalMilestones) {}
     public record Signal(String type, String title, String text, String level) {}
     public record ScheduleItem(String time, String title, String meta, String tag) {}

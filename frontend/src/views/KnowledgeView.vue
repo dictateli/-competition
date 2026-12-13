@@ -25,7 +25,7 @@
         <div v-if="answer" class="qa-card mt-16">
           <div class="qa-q">AI 回答</div>
           <div class="qa-a">{{ answer }}</div>
-          <div v-for="(cite, index) in citations" :key="index" class="qa-source">{{ cite.sourceName }} · {{ cite.location }} · 置信度 {{ Math.round((cite.score || 0) * 100) }}%</div>
+          <button v-for="(cite, index) in citations" :key="index" class="btn sm" @click="$emit('open-source', cite)">{{ cite.sourceName }} · {{ cite.location }}</button>
         </div>
         <div v-if="results.length" class="mt-16" role="list" aria-label="检索结果">
           <div v-for="(item, index) in results" :key="index" class="qa-card" role="listitem">
@@ -219,7 +219,7 @@ export default defineComponent({
         <div v-if="answer" class="qa-card mt-16">
           <div class="qa-q">AI 回答</div>
           <div class="qa-a">{{ answer }}</div>
-          <div v-for="(cite, index) in citations" :key="index" class="qa-source">{{ cite.sourceName }} · {{ cite.location }} · 置信度 {{ Math.round((cite.score || 0) * 100) }}%</div>
+          <button v-for="(cite, index) in citations" :key="index" class="btn sm" @click="$emit('open-source', cite)">{{ cite.sourceName }} · {{ cite.location }}</button>
         </div>
         <div v-if="results.length" class="mt-16" role="list" aria-label="检索结果">
           <div v-for="(item, index) in results" :key="index" class="qa-card" role="listitem">

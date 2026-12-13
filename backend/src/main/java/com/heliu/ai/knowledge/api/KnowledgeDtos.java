@@ -43,5 +43,5 @@ public final class KnowledgeDtos {
 
     public record AskResponse(String answer, String model, List<Citation> citations) {}
 
-    public record Citation(String sourceId, String sourceName, String location, double score) {}
+    public record Citation(String sourceId, String sourceName, String location, double score, String type, String quote, Long startMs) {}
 }

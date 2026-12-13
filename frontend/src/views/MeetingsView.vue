@@ -24,6 +24,7 @@
             <button class="btn subtle" @click="copyMinutes"><app-icon name="file" />复制纪要</button>
             <button class="btn" :class="{ coral: recording }" :disabled="busy || !!pending || !api.enabled()" @click="recording ? stopRecording() : startRecording()"><app-icon name="mic" />{{ recording ? '停止并保存 · ' + clock(elapsed * 1000) : '开始麦克风录音' }}</button>
             <button v-if="selected && !available && !recording && !pending" class="btn" :disabled="busy" @click="picker?.click()">导入已有原声</button>
+            <button v-if="available && meetingStatus !== 'FINISHED' && (!transcript.length || transcript.every(r => ['我','待区分'].includes(r.name)))" class="btn" :disabled="busy || recording" @click="retryTranscript">按发言人转写原声</button>
             <input ref="picker" type="file" hidden accept=".webm,.ogg,.wav,.m4a,.mp4" @change="importAudio">
           </div>
           <audio v-if="audioUrl" ref="player" :src="audioUrl" controls preload="auto" class="mt-10" aria-label="会议原声" @timeupdate="updatePosition" @play="playing = true" @pause="playing = false" @ended="playing = false"></audio>
@@ -34,11 +35,11 @@
             <button class="btn" @click="pending = undefined; message = ''">取消重试</button>
           </div>
         </div>
-        <div v-if="demo" class="meeting-stats">
-          <div class="meeting-stat"><strong>6</strong><span>参与人</span></div>
-          <div class="meeting-stat"><strong>4</strong><span>关键决策</span></div>
-          <div class="meeting-stat"><strong>7</strong><span>待办事项</span></div>
-          <div class="meeting-stat"><strong>3</strong><span>争议点</span></div>
+        <div class="meeting-stats">
+          <div v-if="demo" class="meeting-stat"><strong>6</strong><span>参与人</span></div>
+          <div v-if="demo" class="meeting-stat"><strong>4</strong><span>关键决策</span></div>
+          <div class="meeting-stat"><strong>{{ actions.length }}</strong><span>待办事项</span></div>
+          <div v-if="demo" class="meeting-stat"><strong>3</strong><span>争议点</span></div>
         </div>
       </section>
 
@@ -61,17 +62,22 @@
           </div>
         </section>
 
-        <div v-if="demo" class="stack">
+        <div class="stack">
           <section class="card tint-lime">
-            <div class="insight-header"><h3>会后行动</h3><span>已分配 7 项</span></div>
-            <div class="insight-row"><div class="insight-check done"></div><div><div class="insight-text">整理数据导出需求清单</div><div class="insight-owner">周可 · 明天 18:00</div></div></div>
-            <div class="insight-row"><div class="insight-check"></div><div><div class="insight-text">评估设计与研发资源影响</div><div class="insight-owner">陈默 · 9月18日</div></div></div>
-            <div class="insight-row"><div class="insight-check"></div><div><div class="insight-text">补充 5 家客户需求证据</div><div class="insight-owner">李慧 · 9月18日</div></div></div>
-            <div class="insight-row"><div class="insight-check"></div><div><div class="insight-text">周一会议前同步决策摘要</div><div class="insight-owner">林然 · 9月21日</div></div></div>
-            <button class="btn lime sm mt-10" @click="$emit('convert-actions', transcript)"><app-icon name="kanban"></app-icon>全部写入项目</button>
+            <div class="insight-header"><h3>会后行动</h3><span>{{ actions.length }} 项 · 已关联 {{ linkedCount }} 项</span></div>
+            <label v-for="item in actions" :key="item.id" class="insight-row">
+              <input v-if="item.projectTaskId" type="checkbox" :aria-label="item.title" checked disabled />
+              <input v-else type="checkbox" :aria-label="item.title" v-model="checked" :value="item.id" :disabled="busy" />
+              <span><strong class="insight-text">{{ item.title }}</strong>
+                <span class="insight-owner">{{ item.owner || '待分配' }} · {{ item.dueDate || '待定' }}{{ item.projectTaskId ? ' · 已关联' : '' }}</span></span>
+            </label>
+            <p v-if="!busy && !actions.length">本场会议暂无行动项。</p>
+            <button v-if="selected && !actions.length && transcript.length && !recording && meetingStatus !== 'FINISHED'" class="btn lime sm" :disabled="busy" @click="finishMeeting">生成纪要与行动项</button>
+            <button v-if="linkedCount" class="btn lime sm mt-10" :disabled="busy" @click="viewLinked">查看已关联的 {{ linkedCount }} 个任务</button>
+            <button v-if="actions.length > linkedCount" class="btn sm mt-10" :disabled="busy || !checked.length" @click="writeChecked">写入选中的 {{ checked.length }} 项</button>
+            <p v-if="conversionMessage" role="status">{{ conversionMessage }}</p>
           </section>
-
-          <section class="card">
+          <section v-if="demo" class="card">
             <div class="card-head"><div><h2 class="card-title"><app-icon name="message"></app-icon>AI 会中追问</h2><p class="card-note">基于当前发言与历史资料</p></div></div>
             <div class="qa-card"><div class="qa-q">这个需求为什么被提升优先级？</div><div class="qa-a">近 30 天客户访谈中 5/7 家明确提及，且与续约意愿呈正相关。</div><div class="qa-source">来源：客户访谈记录 · 09/12</div></div>
             <div class="qa-card"><div class="qa-q">如进入本迭代，最大风险是什么？</div><div class="qa-a">设计资源冲突。影响 3 个下游任务，关键路径可能延迟 3 天。</div><div class="qa-source">来源：项目排期 · 实时计算</div></div>
@@ -84,8 +90,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { HeliuApi as api } from '../api';
 
-const props = defineProps<{ meetingId?: string }>();
-const emit = defineEmits(['navigate', 'open-modal', 'convert-actions', 'meeting-created', 'toast']);
+const props = defineProps<{ meetingId?: string; projectId?: string }>();
+const emit = defineEmits(['navigate', 'open-modal', 'tasks-written', 'open-linked-tasks', 'meeting-created', 'toast']);
 type Row = {name: string; time: string; text: string; startMs: number};
 type Meeting = {id: string; title: string; status: string};
 const meetings = ref<Meeting[]>([]);
@@ -99,6 +105,61 @@ const demoRows: Row[] = [
       ];
 const transcript = ref<Row[]>(demoRows);
 const title = computed(() => meetings.value.find(m => m.id === selected.value)?.title || demoTitle);
+type Action = {id:string; title:string; owner:string; dueDate?:string; projectTaskId?:string};
+const actions = ref<Action[]>([]);
+const checked = ref<string[]>([]);
+const linkedCount = computed(() => actions.value.filter(item => item.projectTaskId).length);
+const meetingStatus = computed(() => meetings.value.find(m => m.id === selected.value)?.status);
+const conversionMessage = ref('');
+function clearActions() {
+  actions.value = [];
+  checked.value = [];
+  conversionMessage.value = '';
+}
+async function finishMeeting() {
+  if (busy.value || !selected.value) return;
+  const id = selected.value;
+  busy.value = true;
+  try {
+    const result = await api.post(endpoint(id) + '/finish', {});
+    if (closed || selected.value !== id) return;
+    actions.value = result.actionItems;
+    checked.value = [];
+    summary.value = result.summary;
+    const meeting = meetings.value.find(m => m.id === id);
+    if (meeting) meeting.status = result.status;
+  } catch (error) { fail(error); }
+  finally { busy.value = false; }
+}
+async function writeChecked() {
+  if (busy.value || !checked.value.length) return;
+  const id = selected.value;
+  busy.value = true;
+  try {
+    const result = await api.post(endpoint(id) + '/actions/convert-selected', {
+      projectId:props.projectId, actionIds:[...checked.value]
+    });
+    if (closed || selected.value !== id) return;
+    actions.value = result.actionItems;
+    checked.value = [];
+    conversionMessage.value = result.alreadyLinkedCount + ' 项已关联，本次新增 ' + result.createdCount + ' 项';
+    emit('toast', conversionMessage.value);
+    emit('tasks-written');
+  } catch (error) { fail(error); }
+  finally { busy.value = false; }
+}
+async function viewLinked() {
+  if (busy.value) return;
+  const id = selected.value;
+  busy.value = true;
+  try {
+    const tasks = await api.get(endpoint(id) + '/linked-tasks');
+    if (closed || selected.value !== id) return;
+    emit('open-linked-tasks', tasks);
+    emit('toast', tasks.length + ' 项已关联，本次新增 0 项');
+  } catch (error) { fail(error); }
+  finally { busy.value = false; }
+}
 const demo = computed(() => title.value === demoTitle);
 const summary = ref('');
 const available = ref(false);
@@ -142,6 +203,7 @@ async function selectMeeting(id: string) {
   const call = ++version;
   clearAudio();
   selected.value = id;
+  clearActions();
   available.value = false;
   summary.value = '';
   transcript.value = id ? [] : demoRows;
@@ -153,6 +215,8 @@ async function selectMeeting(id: string) {
     const [minutes, status] = await Promise.all([api.get(endpoint(id) + '/minutes'), api.get(endpoint(id) + '/recording/status')]);
     if (call !== version || closed) return;
     available.value = status.available;
+    actions.value = minutes.actionItems;
+    checked.value = [];
     summary.value = minutes.summary || '';
     transcript.value = minutes.transcript.map(s => ({name:s.speaker, text:s.content, startMs:s.startMs, time:clock(s.startMs)}));
     sessionStorage.setItem('heliu_recording_meeting', id);
@@ -217,8 +281,39 @@ async function saveRecording(id: string, blob: Blob) {
     await api.upload(endpoint(id) + '/recording', form);
     pending.value = undefined;
     if (selected.value === id) available.value = true;
+    if (!closed && selected.value === id && meetingStatus.value !== 'FINISHED' &&
+        transcript.value.every(row => ['我','待区分'].includes(row.name))) {
+      await transcribeRecording(id, blob);
+      return;
+    }
     message.value = segmentFailed ? '原声已保存，部分转写未同步' : '原声已保存';
   } catch (error) { fail(error); }
+  finally { busy.value = false; }
+}
+async function transcribeRecording(id: string, blob: Blob) {
+  message.value = '原声已保存，正在本机识别普通话并区分发言人…';
+  const context = new AudioContext({sampleRate:16000});
+  let buffer: AudioBuffer;
+  try { buffer = await context.decodeAudioData(await blob.arrayBuffer()); }
+  finally { await context.close(); }
+  if (buffer.duration > 7200) throw Error('单次转写支持两小时内的录音，原声已保存');
+  const pcm = new Int16Array(buffer.length);
+  const channels = Array.from({length:buffer.numberOfChannels}, (_, i) => buffer.getChannelData(i));
+  for (let i = 0; i < pcm.length; i++) {
+    let value = 0;
+    for (const channel of channels) value += channel[i];
+    pcm[i] = Math.round(Math.max(-1, Math.min(1, value / channels.length)) * 32767);
+  }
+  const rows = await api.postPcm(endpoint(id) + '/recording/transcript', new Blob([pcm.buffer]));
+  if (id !== selected.value || closed) return;
+  transcript.value = rows.map(row => ({name:row.speaker, text:row.content, startMs:row.startMs, time:clock(row.startMs)}));
+  message.value = '已按发言片段保存转写，可点击回听核对';
+}
+async function retryTranscript() {
+  const id = selected.value;
+  busy.value = true;
+  try { await transcribeRecording(id, await api.download(endpoint(id)+'/recording')); }
+  catch (error) { fail(error); }
   finally { busy.value = false; }
 }
 function importAudio(e: Event) {
@@ -249,15 +344,15 @@ function transcribe(id: string) {
   speech.onspeechstart = () => { speechStart = Date.now() - startTime; };
   speech.onresult = event => {
     for (let i = event.resultIndex; i < event.results.length; i++) {
-      if (!event.results[i].isFinal) continue;
+      if (!recording.value || closed || !event.results[i].isFinal) continue;
       const text = event.results[i][0].transcript.trim();
       if (!text) continue;
       const end = Date.now() - startTime;
       const start = Math.min(speechStart, end);
       speechStart = end;
-      transcript.value.push({name:'我', text, startMs:start, time:clock(start)});
+      transcript.value.push({name:'待区分', text, startMs:start, time:clock(start)});
       segmentWrites = segmentWrites.then(() => api.post(endpoint(id) + '/segments', {
-        speaker:'我', content:text, startMs:start, endMs:end, confidence:event.results[i][0].confidence || 0
+        speaker:'待区分', content:text, startMs:start, endMs:end, confidence:event.results[i][0].confidence || 0
       })).catch(() => { segmentFailed = true; message.value = '部分转写未同步，原声仍在录制'; });
     }
   };
@@ -298,6 +393,7 @@ async function startRecording() {
       meetings.value.unshift(meeting);
       id = meeting.id;
       selected.value = id;
+      clearActions();
       emit('meeting-created', id);
       sessionStorage.setItem('heliu_recording_meeting', id);
       clearAudio();
@@ -333,7 +429,8 @@ async function startRecording() {
     transcribe(id);
   } catch (error) {
     stream?.getTracks().forEach(t => t.stop());
-    fail(error);
+    const denied = error instanceof DOMException && error.name === 'NotAllowedError';
+    fail(denied ? new Error('麦克风访问被拒绝，请检查浏览器和系统的麦克风权限。') : error);
   } finally { busy.value = false; }
 }
 async function copyMinutes() {

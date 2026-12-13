@@ -29,6 +29,7 @@ import java.util.List;
 public class KnowledgeService {
     private final DocumentRepository documentRepository;
     private final MeetingRepository meetingRepository;
+    private final com.heliu.ai.meeting.domain.TranscriptSegmentRepository segments;
     private final TaskRepository taskRepository;
     private final ProjectRepository projectRepository;
     private final WorkflowDefinitionRepository workflowRepository;
@@ -39,6 +40,7 @@ public class KnowledgeService {
     public KnowledgeService(
             DocumentRepository documentRepository,
             MeetingRepository meetingRepository,
+            com.heliu.ai.meeting.domain.TranscriptSegmentRepository segments,
             TaskRepository taskRepository,
             ProjectRepository projectRepository,
             WorkflowDefinitionRepository workflowRepository,
@@ -48,6 +50,7 @@ public class KnowledgeService {
     ) {
         this.documentRepository = documentRepository;
         this.meetingRepository = meetingRepository;
+        this.segments = segments;
         this.taskRepository = taskRepository;
         this.projectRepository = projectRepository;
         this.workflowRepository = workflowRepository;
@@ -173,6 +176,40 @@ public class KnowledgeService {
         return items;
     }
 
+    public KnowledgeDtos.Citation citation(KnowledgeDtos.KnowledgeItem item, String question) {
+        String quote = null, location = item.location();
+        Long startMs = null;
+        if ("DOCUMENT".equals(item.type())) {
+            String text = documentRepository.findByIdAndWorkspaceId(item.id(), WorkspaceContext.current())
+                    .map(DocumentEntity::getExtractedText).orElse("");
+            var paragraphs = text.split("\\R+|(?<=[。！？])");
+            int bestScore = -1;
+            for (String paragraph : paragraphs) {
+                if (paragraph.isBlank()) continue;
+                int score = overlap(question, paragraph);
+                if (score > bestScore) {
+                    bestScore = score;
+                    quote = paragraph.strip();
+                    quote = quote.substring(0, Math.min(quote.length(), 320));
+                    location = "原文摘录";
+                }
+            }
+        } else if ("MEETING".equals(item.type())) {
+            var segment = segments.findAllByMeetingIdOrderByStartMsAsc(item.id()).stream()
+                    .max(Comparator.comparingInt(row -> overlap(question, row.getContent()))).orElse(null);
+            if (segment != null) {
+                quote = segment.getContent();
+                startMs = segment.getStartMs();
+                location = "%02d:%02d · %s".formatted(startMs / 60000, startMs / 1000 % 60, segment.getSpeaker());
+            }
+        }
+        return new KnowledgeDtos.Citation(item.id(), item.title(), location, item.score(), item.type(), quote, startMs);
+    }
+
+    private int overlap(String query, String text) {
+        return (int) query.codePoints().distinct().filter(c -> Character.isLetterOrDigit(c) && text.indexOf(c) >= 0).count();
+    }
+
     private double score(String query, KnowledgeDtos.KnowledgeItem item) {
         if (query.isBlank()) return 0.1;
         String title = item.title() == null ? "" : item.title();
@@ -202,7 +239,7 @@ public class KnowledgeService {
     private KnowledgeDtos.AskResponse fromAiAnswer(AiAnswer answer) {
         List<KnowledgeDtos.Citation> citations = answer.citations().stream()
                 .map(citation -> new KnowledgeDtos.Citation(
-                        citation.sourceId(), citation.sourceName(), citation.location(), citation.score()
+                        citation.sourceId(), citation.sourceName(), citation.location(), citation.score(), "DOCUMENT", citation.quote(), null
                 ))
                 .toList();
         return new KnowledgeDtos.AskResponse(answer.content(), answer.model(), citations);

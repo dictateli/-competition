@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -63,7 +64,8 @@ public class MeetingService {
 
     @Transactional
     public MeetingDtos.TranscriptResponse appendSegment(String meetingId, String speaker, String content, long startMs, long endMs, double confidence) {
-        MeetingEntity meeting = requireMeeting(meetingId);
+        MeetingEntity meeting = meetingRepository.lockForConversion(meetingId, WorkspaceContext.current())
+                .orElseThrow(() -> new BusinessException("会议不存在或无权访问", 404));
         TranscriptSegmentEntity segment = segmentRepository.save(new TranscriptSegmentEntity(meetingId, speaker.trim(), startMs, endMs, content.trim(), confidence));
         meeting.appendTranscript(speaker.trim() + ": " + content.trim());
         meetingRepository.save(meeting);
@@ -71,8 +73,26 @@ public class MeetingService {
     }
 
     @Transactional
+    public List<MeetingDtos.TranscriptResponse> saveRecordingTranscript(String meetingId, List<MeetingDtos.TranscriptResponse> rows) {
+        MeetingEntity meeting = meetingRepository.lockForConversion(meetingId, WorkspaceContext.current())
+                .orElseThrow(() -> new BusinessException("会议不存在或无权访问", 404));
+        var previous = segmentRepository.findAllByMeetingIdOrderByStartMsAsc(meetingId);
+        if (previous.stream().anyMatch(row -> !List.of("我", "待区分").contains(row.getSpeaker())))
+            return previous.stream().map(MeetingDtos.TranscriptResponse::from).toList();
+        if (meeting.getStatus() == MeetingStatus.FINISHED) throw new BusinessException("已生成纪要的会议不能覆盖转写", 409);
+        segmentRepository.deleteAll(previous);
+        meeting.clearTranscript();
+        for (var row : rows) {
+            segmentRepository.save(new TranscriptSegmentEntity(meetingId, row.speaker(), row.startMs(), row.endMs(), row.content(), row.confidence()));
+            meeting.appendTranscript(row.speaker() + ": " + row.content());
+        }
+        return rows;
+    }
+
+    @Transactional
     public MeetingDtos.MeetingMinutesResponse finish(String meetingId) {
-        MeetingEntity meeting = requireMeeting(meetingId);
+        MeetingEntity meeting = meetingRepository.lockForConversion(meetingId, WorkspaceContext.current())
+                .orElseThrow(() -> new BusinessException("会议不存在或无权访问", 404));
         String transcript = meeting.getTranscriptText() == null ? "" : meeting.getTranscriptText();
         if (transcript.isBlank()) throw new BusinessException("会议还没有转写内容");
         AiAnswer answer = languageModel.generate(new AiRequest(
@@ -110,41 +130,56 @@ public class MeetingService {
 
     @Transactional
     public List<ProjectDtos.TaskResponse> convertActions(String meetingId, String projectId) {
-        MeetingEntity meeting = requireMeeting(meetingId);
-        String targetProjectId = normalizeProjectId(projectId);
-        projectService.ensureProject(targetProjectId, "星海计划");
-        Map<String, String> links = actionTaskLinkRepository.findAllByMeetingIdAndWorkspaceId(meetingId, WorkspaceContext.current()).stream()
-                .collect(Collectors.toMap(ActionTaskLinkEntity::getActionId, ActionTaskLinkEntity::getTaskId, (left, right) -> left));
+        return convertSelection(meetingId, projectId, null).tasks();
+    }
+
+    @Transactional
+    public MeetingDtos.ConversionResult convertSelection(String meetingId, String projectId, List<String> actionIds) {
+        String workspace = WorkspaceContext.current();
+        MeetingEntity meeting = meetingRepository.lockForConversion(meetingId, workspace)
+                .orElseThrow(() -> new BusinessException("会议不存在或无权访问", 404));
+        var actions = actionItemRepository.findAllByMeetingIdOrderByCreatedAtAsc(meetingId);
+        var selected = actionIds == null ? null : new HashSet<>(actionIds);
+        if (selected != null && !actions.stream().map(ActionItemEntity::getId).collect(Collectors.toSet()).containsAll(selected)) {
+            throw new BusinessException("行动项不存在或不属于本场会议", 404);
+        }
+        var links = actionTaskLinkRepository.findAllByMeetingIdAndWorkspaceId(meetingId, workspace).stream()
+                .collect(Collectors.toMap(ActionTaskLinkEntity::getActionId, ActionTaskLinkEntity::getTaskId));
         List<ProjectDtos.TaskResponse> tasks = new ArrayList<>();
-        for (ActionItemEntity action : actionItemRepository.findAllByMeetingIdOrderByCreatedAtAsc(meetingId)) {
-            String existingTaskId = links.get(action.getId());
-            tasks.add(existingTaskId == null
-                    ? createTaskForAction(meeting, action, targetProjectId)
-                    : projectService.getTask(existingTaskId));
+        int created = 0;
+        String target = normalizeProjectId(projectId);
+        for (var action : actions) {
+            if (selected != null && !selected.contains(action.getId())) continue;
+            String linked = links.get(action.getId());
+            if (linked != null) {
+                tasks.add(projectService.getTask(linked));
+                continue;
+            }
+            if (created == 0) projectService.ensureProject(target, "星海计划");
+            var task = createTaskForAction(meeting, action, target);
+            links.put(action.getId(), task.id());
+            tasks.add(task);
+            created++;
         }
-        if (!tasks.isEmpty()) {
-            notificationService.notifyCurrent(
-                    "会议行动项已写入项目",
-                    "《" + meeting.getTitle() + "》的 " + tasks.size() + " 项行动已同步到项目看板。",
-                    "PROJECT",
-                    "SUCCESS",
-                    "MEETING",
-                    meetingId
-            );
+        if (created > 0) {
+            notificationService.notifyCurrent("会议行动项已写入项目",
+                    "《" + meeting.getTitle() + "》本次新增 " + created + " 项任务。",
+                    "PROJECT", "SUCCESS", "MEETING", meetingId);
         }
-        return tasks;
+        var items = actions.stream().map(a -> MeetingDtos.ActionItemResponse.from(a, links.get(a.getId()))).toList();
+        return new MeetingDtos.ConversionResult(tasks, created, tasks.size() - created, items);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProjectDtos.TaskResponse> linkedTasks(String meetingId) {
+        requireMeeting(meetingId);
+        return actionTaskLinkRepository.findAllByMeetingIdAndWorkspaceId(meetingId, WorkspaceContext.current()).stream()
+                .map(link -> projectService.getTask(link.getTaskId())).toList();
     }
 
     @Transactional
     public ProjectDtos.TaskResponse convertAction(String meetingId, String actionId, String projectId) {
-        MeetingEntity meeting = requireMeeting(meetingId);
-        ActionItemEntity action = actionItemRepository.findByIdAndMeetingId(actionId, meetingId)
-                .orElseThrow(() -> new BusinessException("会议行动项不存在或无权访问", 404));
-        String targetProjectId = normalizeProjectId(projectId);
-        projectService.ensureProject(targetProjectId, "星海计划");
-        return actionTaskLinkRepository.findByActionIdAndWorkspaceId(actionId, WorkspaceContext.current())
-                .map(link -> projectService.getTask(link.getTaskId()))
-                .orElseGet(() -> createTaskForAction(meeting, action, targetProjectId));
+        return convertSelection(meetingId, projectId, List.of(actionId)).tasks().get(0);
     }
 
     @Transactional

@@ -46,6 +46,8 @@ public class MeetingEntity {
         this.createdAt = Instant.now();
     }
 
+    public void clearTranscript() { this.transcriptText = ""; }
+
     public void appendTranscript(String text) {
         this.transcriptText = (this.transcriptText == null ? "" : this.transcriptText + "\n") + text;
         if (this.startedAt == null) this.startedAt = Instant.now();

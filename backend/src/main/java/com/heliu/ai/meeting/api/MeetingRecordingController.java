@@ -12,6 +12,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
+import java.util.List;
+import com.heliu.ai.meeting.service.MeetingService;
+import com.heliu.ai.meeting.service.RecordingTranscriber;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.Map;
@@ -21,10 +24,14 @@ import java.util.Map;
 public class MeetingRecordingController {
     private final MeetingRepository meetings;
     private final Path directory;
+    private final MeetingService meetingService;
+    private final RecordingTranscriber transcriber;
 
-    public MeetingRecordingController(MeetingRepository meetings,
+    public MeetingRecordingController(MeetingRepository meetings, MeetingService meetingService, RecordingTranscriber transcriber,
             @Value("${heliu.recordings.directory:./data/meeting-audio}") String directory) {
         this.meetings = meetings;
+        this.meetingService = meetingService;
+        this.transcriber = transcriber;
         this.directory = Path.of(directory);
     }
 
@@ -34,6 +41,14 @@ public class MeetingRecordingController {
         // Only server-generated meeting IDs can be used as filenames.
         if (!meeting.getId().matches("[A-Za-z0-9_-]{1,64}")) throw new BusinessException("无效的会议编号");
         return directory.resolve(meeting.getId());
+    }
+
+    @PostMapping(value = "/transcript", consumes = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    public ApiResponse<List<MeetingDtos.TranscriptResponse>> transcribe(@PathVariable String meetingId,
+            jakarta.servlet.http.HttpServletRequest request) throws IOException {
+        if (!Files.isRegularFile(recording(meetingId))) throw new BusinessException("请先保存会议原声", 404);
+        var rows = transcriber.transcribe(request.getInputStream());
+        return ApiResponse.ok(meetingService.saveRecordingTranscript(meetingId, rows));
     }
 
     @GetMapping("/status")

@@ -1,6 +1,6 @@
 {
   "name": "heliu-ai-desktop",
-  "version": "1.0.3",
+  "version": "1.0.5",
   "description": "合流 AI 桌面客户端（Electron）",
   "main": "main.js",
   "author": "Heliu AI",
@@ -34,17 +34,27 @@
       {
         "from": "../backend/dist",
         "to": "backend-dist",
-        "filter": ["**/*", "!data/**"]
+        "filter": [
+          "**/*",
+          "!data/**"
+        ]
       }
     ],
     "win": {
-      "target": ["portable", "nsis"],
+      "target": [
+        "portable",
+        "nsis"
+      ],
       "icon": "assets/icon.ico"
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh"
+    },
+    "portable": {
+      "artifactName": "合流 AI Portable ${version}.exe",
+      "unpackDirName": true
     }
   }
 }
-

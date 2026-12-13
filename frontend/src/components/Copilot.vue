@@ -2,20 +2,12 @@
 <aside class="copilot" aria-label="AI 协同助手">
       <div class="copilot-head">
         <div class="copilot-avatar"><app-icon name="spark" :size="18"></app-icon></div>
-        <div class="copilot-title"><strong>合流 Copilot</strong><span>已连接项目上下文 · 在线</span></div>
+        <div class="copilot-title"><strong>合流 Copilot</strong><span>{{ busy ? '正在回答…' : workspaceName }}</span></div>
         <button class="icon-button ghost" title="收起助手" aria-label="收起助手" @click="$emit('close')"><app-icon name="x"></app-icon></button>
       </div>
       <div class="copilot-body">
-        <div class="context-card">
-          <div class="context-card-head"><span>ACTIVE CONTEXT</span><span>自动同步</span></div>
-          <div class="context-title">星海计划 · 第二阶段</div>
-          <div class="context-meta">12 份文档 · 3 次会议 · 47 个任务</div>
-          <div class="context-sources">
-            <span class="source-pill">PRD</span><span class="source-pill">周会</span><span class="source-pill">任务</span>
-            <span>RAG 已索引</span>
-          </div>
-        </div>
-        <div v-for="(message, index) in messages" :key="index" class="message" :class="message.role">
+        <div class="context-card"><strong>{{ workspaceName }}</strong><p v-if="!messages.length">可以询问此工作空间中的项目、会议或文档。</p></div>
+          <div v-for="(message, index) in messages" :key="index" class="message" :class="message.role">
           <div v-if="message.role === 'assistant'" class="message-avatar"><app-icon name="spark" :size="15"></app-icon></div>
           <div class="message-content">
             <div v-html="message.text"></div>
@@ -44,7 +36,7 @@
         </div>
         <div class="copilot-input-wrap mt-10">
           <textarea ref="input" v-model="draft" class="copilot-input" placeholder="向 Copilot 提问，或输入 / 调用工作流…" @keydown.enter.exact.prevent="send"></textarea>
-          <button class="copilot-send" title="发送" aria-label="发送消息" @click="send"><app-icon name="send" :size="15"></app-icon></button>
+          <button class="copilot-send" title="发送" aria-label="发送消息" :disabled="busy" @click="send"><app-icon name="send" :size="15"></app-icon></button>
         </div>
         <div class="copilot-footnote">AI 可能出错，请核验关键结论 · 引用可追溯</div>
       </div>
@@ -71,6 +63,8 @@ interface CopilotMessage {
 
 export default defineComponent({
   props: {
+    workspaceName: String,
+    busy: Boolean,
     messages: {
       type: Array as PropType<CopilotMessage[]>,
       default: function () { return [] as CopilotMessage[]; }
@@ -79,6 +73,7 @@ export default defineComponent({
   data: function () { return { draft: '' }; },
   methods: {
     send: function () {
+      if (this.busy) return;
       var value = this.draft.trim();
       if (!value) return;
       this.$emit('send', value);
@@ -95,20 +90,12 @@ export default defineComponent({
     <aside class="copilot" aria-label="AI 协同助手">
       <div class="copilot-head">
         <div class="copilot-avatar"><app-icon name="spark" :size="18"></app-icon></div>
-        <div class="copilot-title"><strong>合流 Copilot</strong><span>已连接项目上下文 · 在线</span></div>
+        <div class="copilot-title"><strong>合流 Copilot</strong><span>{{ busy ? '正在回答…' : workspaceName }}</span></div>
         <button class="icon-button ghost" title="收起助手" aria-label="收起助手" @click="$emit('close')"><app-icon name="x"></app-icon></button>
       </div>
       <div class="copilot-body">
-        <div class="context-card">
-          <div class="context-card-head"><span>ACTIVE CONTEXT</span><span>自动同步</span></div>
-          <div class="context-title">星海计划 · 第二阶段</div>
-          <div class="context-meta">12 份文档 · 3 次会议 · 47 个任务</div>
-          <div class="context-sources">
-            <span class="source-pill">PRD</span><span class="source-pill">周会</span><span class="source-pill">任务</span>
-            <span>RAG 已索引</span>
-          </div>
-        </div>
-        <div v-for="(message, index) in messages" :key="index" class="message" :class="message.role">
+        <div class="context-card"><strong>{{ workspaceName }}</strong><p v-if="!messages.length">可以询问此工作空间中的项目、会议或文档。</p></div>
+          <div v-for="(message, index) in messages" :key="index" class="message" :class="message.role">
           <div v-if="message.role === 'assistant'" class="message-avatar"><app-icon name="spark" :size="15"></app-icon></div>
           <div class="message-content">
             <div v-html="message.text"></div>
@@ -137,7 +124,7 @@ export default defineComponent({
         </div>
         <div class="copilot-input-wrap mt-10">
           <textarea ref="input" v-model="draft" class="copilot-input" placeholder="向 Copilot 提问，或输入 / 调用工作流…" @keydown.enter.exact.prevent="send"></textarea>
-          <button class="copilot-send" title="发送" aria-label="发送消息" @click="send"><app-icon name="send" :size="15"></app-icon></button>
+          <button class="copilot-send" title="发送" aria-label="发送消息" :disabled="busy" @click="send"><app-icon name="send" :size="15"></app-icon></button>
         </div>
         <div class="copilot-footnote">AI 可能出错，请核验关键结论 · 引用可追溯</div>
       </div>

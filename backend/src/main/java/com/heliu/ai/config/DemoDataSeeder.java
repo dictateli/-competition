@@ -2,7 +2,7 @@ package com.heliu.ai.config;
 
 import com.heliu.ai.common.WorkspaceContext;
 import com.heliu.ai.document.domain.DocumentEntity;
-import com.heliu.ai.identity.domain.UserEntity;
+import com.heliu.ai.identity.service.DemoAccounts;
 import com.heliu.ai.identity.domain.UserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import com.heliu.ai.document.domain.DocumentRepository;
@@ -82,19 +82,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     }
 
     private void seedUsers() {
-        if (userRepository.count() > 0) return;
-        userRepository.save(new UserEntity(
-                "user-linran", WORKSPACE_DEMO, "linran",
-                passwordEncoder.encode("heliu123"),
-                "林然", "产品负责人", "linran@heliu.ai"));
-        userRepository.save(new UserEntity(
-                "user-zhao", WORKSPACE_DEMO, "zhao",
-                passwordEncoder.encode("heliu123"),
-                "赵启", "项目经理", "zhao@heliu.ai"));
-        userRepository.save(new UserEntity(
-                "user-demo", WORKSPACE_DEMO, "demo",
-                passwordEncoder.encode("demo1234"),
-                "演示账号", "成员", "demo@heliu.ai"));
+        DemoAccounts.seed(userRepository, passwordEncoder);
     }
 
     // 在指定工作区上下文里执行种子逻辑（seed 通过 ApplicationRunner 运行，不经过 HTTP 过滤器，

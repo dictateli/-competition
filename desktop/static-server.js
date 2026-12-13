@@ -29,7 +29,7 @@ const MIME = {
   '.ttf': 'font/ttf'
 };
 
-function createStaticServer(rootDir) {
+function createStaticServer(rootDir, canOpenWorkbench = () => true) {
   const root = path.resolve(rootDir);
 
   const server = http.createServer((req, res) => {
@@ -52,6 +52,12 @@ function createStaticServer(rootDir) {
     if (filePath !== root && !filePath.startsWith(root + path.sep)) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Forbidden');
+      return;
+    }
+
+    if (filePath.toLowerCase() === path.join(root, 'app.html').toLowerCase() && !canOpenWorkbench()) {
+      res.writeHead(302, { Location: '/login.html' });
+      res.end();
       return;
     }
 

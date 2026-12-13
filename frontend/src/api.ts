@@ -144,6 +144,9 @@ export const HeliuApi = {
   post: (path: string, body?: unknown) => request('POST', path, body),
   patch: (path: string, body?: unknown) => request('PATCH', path, body),
   del: (path: string) => request('DELETE', path),
+  postPcm(path: string, pcm: Blob) {
+    return fetch(base() + path, {method: 'POST', headers: {...authHeaders(), 'Content-Type': 'application/octet-stream'}, body: pcm}).then(unwrap);
+  },
   async download(path: string): Promise<Blob> {
     const response = await fetch(base() + path, { headers: authHeaders(), cache: 'no-store' });
     if (!response.ok) throw new ApiException('无法加载会议原声 HTTP ' + response.status, response.status);

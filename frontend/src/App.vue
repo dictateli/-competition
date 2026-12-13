@@ -1,38 +1,44 @@
 <template>
-<div class="app-shell" :class="{ 'sidebar-collapsed': sidebarCollapsed, 'copilot-closed': !copilotOpen }">
-      <aside class="sidebar" :class="{ 'mobile-open': mobileSidebar }">
-        <div class="brand">
-          <div class="brand-mark"><app-icon name="network" :size="22"></app-icon></div>
-          <div class="brand-copy"><div class="brand-name">合流<em> AI</em></div><div class="brand-sub">Workflow OS</div></div>
+<div class="app-shell" :class="{ 'sidebar-collapsed': sidebarCollapsed, 'copilot-closed': !copilotOpen, 'workbench-open': currentView === 'dashboard' }">
+      <div v-if="desktopLoading" class="startup-cover">
+        <div class="startup-card">
+          <template v-if="startupError"><p role="alert">{{ startupError }}</p><button type="button" @click="retryStartup">重新加载</button></template>
+          <StartupProgress v-else :percent="startupPercent" :label="startupLabel" />
         </div>
+      </div>
+      <aside id="workspace-sidebar" class="sidebar" :class="{ 'mobile-open': mobileSidebar }">
+        <button type="button" class="brand" :title="sidebarToggleLabel" :aria-label="sidebarToggleLabel" aria-controls="workspace-sidebar" :aria-expanded="mobileSidebar || !sidebarCollapsed" @click="mobileSidebar ? mobileSidebar = false : sidebarCollapsed = !sidebarCollapsed">
+          <div class="brand-mark"><app-icon name="network" :size="22"></app-icon></div>
+          <div class="brand-copy"><div class="brand-name">合流<em> AI</em></div></div>
+          <app-icon name="panel" class="brand-fold" :size="16" />
+        </button>
+        <nav aria-label="工作空间导航">
+          <div role="group" :aria-label="group.label" v-for="group in navGroups" :key="group.label" class="nav-group">
+            <button v-for="item in group.items" :key="item.id" class="nav-item" :title="item.label" :aria-label="item.label" :aria-current="currentView === item.id ? 'page' : undefined" :class="{ active: currentView === item.id }" @click="navigate(item.id)">
+              <app-icon :name="item.icon"></app-icon><span class="nav-label-text">{{ item.label }}</span><span v-if="item.badge" class="nav-badge">{{ item.badge }}</span>
+            </button>
+          </div>
+          <div class="nav-group" role="group" aria-label="快捷操作">
+            <button class="nav-item" title="新建任务" aria-label="新建任务" @click="mobileSidebar = false; openModal('new-task')"><app-icon name="plus" /><span class="nav-label-text">新建任务</span></button>
+            <button class="nav-item" title="导入文档" aria-label="导入文档" @click="mobileSidebar = false; openModal('upload')"><app-icon name="upload" /><span class="nav-label-text">导入文档</span></button>
+          </div>
+        </nav>
+        <div class="sidebar-spacer"></div>
         <div class="workspace-switcher-wrap">
-          <button class="workspace-switcher" :aria-expanded="workspaceMenuOpen" @click="workspaceMenuOpen = !workspaceMenuOpen">
+          <button ref="workspaceTrigger" class="workspace-switcher" :aria-label="'切换工作空间，当前为' + currentWorkspace.name" aria-controls="workspace-options" :aria-expanded="workspaceMenuOpen" @click="toggleWorkspaceMenu">
             <div class="workspace-avatar">{{ currentWorkspace.name.charAt(0) }}</div>
             <div class="workspace-copy"><div class="workspace-name">{{ currentWorkspace.name }}</div><div class="workspace-meta">{{ currentWorkspace.meta }}</div></div>
             <app-icon name="chevronDown" :size="15"></app-icon>
           </button>
-          <div v-if="workspaceMenuOpen" class="workspace-menu" role="menu" @click.stop>
-            <button v-for="ws in workspaces" :key="ws.id" class="workspace-menu-item" :class="{ active: ws.id === workspaceId }" role="menuitem" @click="switchWorkspace(ws)">
-              <span class="workspace-menu-avatar">{{ ws.name.charAt(0) }}</span>
-              <span class="workspace-menu-copy"><strong>{{ ws.name }}</strong><small>{{ ws.meta }}</small></span>
-              <span v-if="ws.id === workspaceId" class="workspace-menu-check">✓</span>
-            </button>
-          </div>
-        </div>
-        <nav>
-          <div v-for="group in navGroups" :key="group.label" class="nav-group">
-            <div class="nav-label">{{ group.label }}</div>
-            <button v-for="item in group.items" :key="item.id" class="nav-item" :class="{ active: currentView === item.id }" @click="navigate(item.id)">
-              <app-icon :name="item.icon"></app-icon><span class="nav-label-text">{{ item.label }}</span><span v-if="item.badge" class="nav-badge">{{ item.badge }}</span>
-            </button>
-          </div>
-        </nav>
-        <div class="sidebar-spacer"></div>
-        <div class="sidebar-insight">
-          <div class="sidebar-insight-head"><app-icon name="spark" :size="12"></app-icon> AI INSIGHT</div>
-          <div class="sidebar-insight-title">减少 14.5h 协同时间</div>
-          <div class="sidebar-insight-copy">本周自动完成 86 项重复工作，任务准时率提升 12%。</div>
-          <button @click="navigate('automation')">查看详情</button>
+          <Teleport to="body">
+            <div v-if="workspaceMenuOpen" id="workspace-options" ref="workspaceMenu" class="workspace-menu" :style="workspaceMenuStyle" role="group" aria-label="切换工作空间">
+              <button v-for="ws in workspaces" :key="ws.id" class="workspace-menu-item" :aria-current="ws.id === workspaceId ? 'true' : undefined" @click="switchWorkspace(ws)">
+                <span class="workspace-menu-avatar" aria-hidden="true">{{ ws.name.charAt(0) }}</span>
+                <span class="workspace-menu-copy"><strong :title="ws.name">{{ ws.name }}</strong><small :title="ws.meta">{{ ws.meta }}</small></span>
+                <app-icon v-if="ws.id === workspaceId" class="workspace-menu-check" name="check" :size="16"></app-icon>
+              </button>
+            </div>
+          </Teleport>
         </div>
         <div class="sidebar-footer">
           <div class="user-avatar">{{ userAvatar }}</div>
@@ -46,7 +52,6 @@
       <section class="main-column">
         <header class="topbar">
           <button class="icon-button mobile-menu" title="打开导航" aria-label="打开导航" @click="mobileSidebar = true"><app-icon name="menu"></app-icon></button>
-          <button class="icon-button" :title="sidebarCollapsed ? '展开侧栏' : '收窄侧栏'" :aria-label="sidebarCollapsed ? '展开侧栏' : '收窄侧栏'" :aria-expanded="!sidebarCollapsed" @click="sidebarCollapsed = !sidebarCollapsed"><app-icon name="panel"></app-icon></button>
                     <div class="global-search" :class="{ 'has-results': searchOpen }">
             <app-icon name="search"></app-icon>
             <input v-model="search" @input="scheduleSearch" @focus="search && scheduleSearch()" @keydown.enter="runSearch" aria-label="全局搜索" placeholder="搜索任务、文档、会议或向 AI 提问…" />
@@ -93,12 +98,13 @@
               </button>
             </div>
           </div>
-          <button class="icon-button copilot-toggle" @click="copilotOpen = !copilotOpen"><app-icon name="spark"></app-icon><span>{{ copilotOpen ? '收起 Copilot' : '唤起 Copilot' }}</span></button>
+          <button class="icon-button copilot-toggle" :aria-label="copilotOpen ? '收起 Copilot' : '打开 Copilot'" :aria-expanded="copilotOpen" @click="copilotOpen = !copilotOpen"><app-icon name="spark"></app-icon><span>{{ copilotOpen ? '收起 Copilot' : '唤起 Copilot' }}</span></button>
         </header>
-        <component :is="currentComponent" :key="viewKey" :tasks="tasks" :user-name="userName" :meeting-id="activeMeetingId" :initial-prompt="generationPrompt" @navigate="navigate" @open-modal="openModal" @toast="showToast" @send-command="sendCommand" @task-move="moveTask" @convert-actions="convertActions" @meeting-created="activeMeetingId = $event" @prompt-consumed="generationPrompt = ''"></component>
+        <component :is="currentComponent" :key="viewKey" v-bind="currentView === 'dashboard' ? { workspaceName: currentWorkspace.name, apiReady, chatBusy: !!chat?.busy } : {}" :tasks="currentView === 'projects' && linkedBoardTasks ? linkedBoardTasks : tasks" :linked-only="currentView === 'projects' && !!linkedBoardTasks" :project-id="projectId" :user-name="userName" :meeting-id="activeMeetingId" :initial-prompt="generationPrompt" @navigate="navigate" @open-modal="openModal" @toast="showToast" @send-command="sendCommand" @task-move="moveTask" @open-source="selectedSource = $event" @tasks-written="refreshAfterConversion" @open-linked-tasks="openLinkedTasks" @meeting-created="activeMeetingId = $event" @prompt-consumed="generationPrompt = ''"></component>
       </section>
 
-      <copilot-panel v-if="copilotOpen" :messages="messages" @close="copilotOpen = false" @send="sendChat" @execute="executeAction" @open-source="openSearchResult"></copilot-panel>
+      <copilot-panel v-if="copilotOpen" :key="workspaceId" :workspace-name="currentWorkspace.name" :busy="!!chat?.busy" :messages="chat?.messages || []" @close="copilotOpen = false" @send="sendChat" @execute="executeAction" @open-source="selectedSource = $event"></copilot-panel>
+      <SourceDialog v-if="selectedSource" :key="workspaceId + (selectedSource.sourceId || selectedSource.id)" :source="selectedSource" @close="selectedSource = null" />
       <jitsi-meeting
         v-if="jitsiMeeting"
         :room="jitsiMeeting.room"
@@ -109,25 +115,35 @@
         @close="closeJitsiMeeting"
         @toast="showToast"
       ></jitsi-meeting>
-      <modal-host :modal="modal" @close="closeModal" @submit="handleModalSubmit"></modal-host>
+      <modal-host :modal="modal" :uploading="uploading" :upload-error="uploadError" @file-changed="uploadError=''" @close="closeModal" @submit="handleModalSubmit"></modal-host>
     </div>
 </template>
 
 <script lang="ts">
 import { defineComponent } from 'vue';
+import SourceDialog from './components/SourceDialog.vue';
 
-export default defineComponent({data: function () {
+import StartupProgress from './components/StartupProgress.vue';
+
+export default defineComponent({components: { SourceDialog, StartupProgress }, data: function () {
     return {
+      desktopLoading: !!window.heliuDesktop && new URLSearchParams(location.search).has('desktopStart'),
+      startupPercent: 94,
+      startupLabel: '正在加载工作台',
+      startupError: '',
      currentView: 'dashboard',
       userName: '林然',
       userRole: '产品负责人',
       userAvatar: '林',
-      sidebarCollapsed: true,
+      sidebarCollapsed: window.matchMedia('(min-width: 761px) and (max-width: 1100px)').matches,
      mobileSidebar: false,
       copilotOpen: false,
-      copilotConversationId: null as string | null,
+      chats: {} as Record<string, { id: string | null; messages: any[]; busy: boolean }>,
+      selectedSource: null as any,
       generationPrompt: '',
      modal: null as any,
+      uploading: false,
+      uploadError: '',
       search: '',
       searchOpen: false,
       searchBusy: false,
@@ -140,10 +156,12 @@ export default defineComponent({data: function () {
       jitsiDomain: window.HELIU_JITSI_DOMAIN || 'meet.jit.si',
       workspaceId: window.HELIU_WORKSPACE_ID || 'ws-demo',
       workspaceMenuOpen: false,
+      workspaceMenuStyle: {} as Record<string, string>,
       workspaces: [
         { id: 'ws-demo', name: '星海产品中心', meta: '企业空间 · 24 位成员', current: true },
         { id: 'ws-growth', name: '增长实验室', meta: '企业空间 · 9 位成员', current: false }
       ] as any[],
+      linkedBoardTasks: null as any[] | null,
       projectId: null as string | null,
       activeMeetingId: null as string | null,
       apiReady: false,
@@ -156,22 +174,18 @@ export default defineComponent({data: function () {
       notificationTimer: null as number | null,
       navGroups: [
         { label: '工作空间', items: [
-          { id: 'dashboard', label: 'AI 工作台', icon: 'home' },
+          { id: 'dashboard', label: 'AI 工作台', icon: 'message' },
           { id: 'meetings', label: 'AI 会议', icon: 'video', badge: '3' },
           { id: 'writing', label: '智能写作', icon: 'pen' },
           { id: 'projects', label: '项目管理', icon: 'kanban', badge: '2' },
           { id: 'documents', label: '文档分析', icon: 'file' }
         ] },
         { label: '组织智能', items: [
+          { id: 'overview', label: '工作概览', icon: 'kanban' },
           { id: 'knowledge', label: '知识中枢', icon: 'network' },
           { id: 'automation', label: '自动化', icon: 'workflow', badge: 'NEW' }
         ] }
       ],
-      messages: [
-        { role: 'assistant', text: '<p>早上好，林然。我已同步今天的会议和项目变化。</p><p>最值得关注的是：<strong>星海计划新增的数据导出需求可能影响 3 天排期</strong>，建议在今天 10:30 的评审会上先确认范围和优先级。</p>', time: '08:52' },
-        { role: 'user', text: '帮我看看还有哪些关键阻塞？', time: '08:54' },
-        { role: 'assistant', text: '<p>目前有 2 项：</p><p>1. 设计资源冲突，可能阻塞 3 个下游任务；<br />2. 客户续约方案缺少 ROI 测算。</p><p>我可以把上面的处理建议直接转成任务：</p>', time: '08:54', action: { title: '建议创建的行动', items: ['周一前完成范围与资源评估', '补齐客户续约 ROI 数据'] } }
-      ] as any[],
       tasks: [
         { id: 1, title: '确认第二阶段范围变更', desc: '补充技术方案和资源影响评估', type: '产品决策', project: '星海计划', owner: '林然', due: '今天', status: 'todo', tone: 'coral', color: '#ff7657', ai: 'AI 建议优先处理' },
         { id: 2, title: '整理数据导出需求清单', desc: '汇总客户访谈中的场景与优先级', type: '客户研究', project: '客户成功', owner: '周可', due: '明天', status: 'todo', tone: '', color: '#667dff' },
@@ -183,6 +197,10 @@ export default defineComponent({data: function () {
     };
   },
   computed: {
+    sidebarToggleLabel: function () { return this.mobileSidebar ? '关闭导航' : this.sidebarCollapsed ? '展开侧栏' : '收起侧栏'; },
+    chat() {
+      return this.chats[this.workspaceId];
+    },
     currentComponent: function () { return 'view-' + this.currentView; },
     currentWorkspace: function () {
       var found = null;
@@ -199,6 +217,8 @@ export default defineComponent({data: function () {
   },
   methods: {
     navigate: function (view) {
+      this.selectedSource = null;
+      this.linkedBoardTasks = null;
       this.currentView = view;
       this.mobileSidebar = false;
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -211,6 +231,7 @@ export default defineComponent({data: function () {
         'upload': { type: 'upload', title: '上传并分析文档', sub: '自动提取摘要、数据、风险与可执行行动', confirmText: '开始分析' },
         'writing': { type: 'writing', title: '创建 AI 文档', sub: '描述任务，AI 将结合业务上下文生成初稿', confirmText: '生成初稿' }
       };
+      this.uploadError = '';
       this.modal = typeof value === 'string' ? presets[value] : value;
     },
     closeModal: function () { this.modal = null; },
@@ -224,7 +245,7 @@ export default defineComponent({data: function () {
         this.modal = null;
         return;
       }
-      if (payload.type === 'upload') this.uploadDocument(payload);
+      if (payload.type === 'upload') return this.uploadDocument(payload);
       if (payload.type === 'generate' || payload.type === 'writing') {
         this.generationPrompt = payload.prompt || payload.title || '生成一份有数据支撑的项目复盘';
         this.currentView = 'writing';
@@ -272,25 +293,31 @@ export default defineComponent({data: function () {
       var value = (text || '').trim();
       if (!value) return;
       this.copilotOpen = true;
-      this.messages.push({ role: 'user', text: this.escapeHtml(value), time: this.now() });
+      const workspace = this.workspaceId;
+      this.chats[workspace] ??= { id: null, messages: [], busy: false };
+      const chat = this.chats[workspace];
+      if (chat.busy) return;
+      chat.busy = true;
+      this.chats[workspace].messages.push({ role: 'user', text: this.escapeHtml(value), time: this.now() });
       var self = this;
       var scroll = function () {
+        if (self.workspaceId !== workspace) return;
         self.$nextTick(function () {
           var body = document.querySelector('.copilot-body');
           if (body) body.scrollTop = body.scrollHeight;
         });
       };
       if (!this.apiEnabled()) {
-        setTimeout(function () { self.messages.push(self.createResponse(value)); scroll(); }, 320);
+        setTimeout(function () { chat.messages.push(self.createResponse(value)); chat.busy = false; scroll(); }, 320);
         return;
       }
       window.HeliuApi.post('/copilot/chat', {
         message: value,
-        conversationId: this.copilotConversationId,
+        conversationId: chat.id,
         projectId: this.projectId
       }).then(function (response) {
-        self.copilotConversationId = response.conversationId || self.copilotConversationId;
-        self.messages.push({
+        chat.id = response.conversationId || chat.id;
+        chat.messages.push({
           role: 'assistant',
           text: self.escapeHtml(response.answer || ''),
           time: self.now(),
@@ -302,13 +329,13 @@ export default defineComponent({data: function () {
             taskId: response.action.taskId
           } : null
         });
-        if (response.action && response.action.type === 'task_created') self.hydrateTasks();
+        if (self.workspaceId === workspace && response.action && response.action.type === 'task_created') self.hydrateTasks();
         scroll();
       }).catch(function (error) {
-        self.messages.push(self.createResponse(value));
-        self.showToast('Copilot 后端调用失败，已切换演示回答：' + (error && error.message ? error.message : ''));
+        chat.messages.push(self.createResponse(value));
+        if (self.workspaceId === workspace) self.showToast('Copilot 后端调用失败，已切换演示回答：' + (error && error.message ? error.message : ''));
         scroll();
-      });
+      }).finally(() => { chat.busy = false; });
     },
     sendChat: function (text) { this.sendCommand(text); },
     createResponse: function (text) {
@@ -333,12 +360,13 @@ export default defineComponent({data: function () {
     apiEnabled: function () {
       return !!(window.HeliuApi && window.HeliuApi.enabled());
     },
+    retryStartup: function () { window.location.reload(); },
     loadWorkspaces: function () {
       if (!this.apiEnabled()) return Promise.resolve();
       var self = this;
       return window.HeliuApi.get('/workspaces').then(function (list) {
         if (list && list.length) self.workspaces = list;
-      }).catch(function () { });
+      }).catch(function (error) { if (self.desktopLoading) throw error; });
     },
     loadCurrentUser: function () {
       if (!this.apiEnabled()) return Promise.resolve();
@@ -352,13 +380,41 @@ export default defineComponent({data: function () {
           self.workspaceId = user.workspaceId;
           window.HELIU_WORKSPACE_ID = user.workspaceId;
         }
-      }).catch(function () { });
+      }).catch(function (error) { if (self.desktopLoading) throw error; });
+    },
+    toggleWorkspaceMenu: function () {
+      this.workspaceMenuOpen = !this.workspaceMenuOpen;
+      if (!this.workspaceMenuOpen) return;
+      this.positionWorkspaceMenu();
+      this.$nextTick(() => {
+        const menu = this.$refs.workspaceMenu as HTMLElement;
+        const current = menu?.querySelector<HTMLElement>('[aria-current="true"]') || menu?.querySelector('button');
+        current?.focus({ preventScroll: true });
+      });
+    },
+    positionWorkspaceMenu: function () {
+      if (!this.workspaceMenuOpen) return;
+      const trigger = this.$refs.workspaceTrigger as HTMLElement;
+      const sidebar = trigger.closest('aside').getBoundingClientRect();
+      const anchor = trigger.getBoundingClientRect();
+      if (window.matchMedia('(max-width: 760px)').matches && !this.mobileSidebar) { this.workspaceMenuOpen = false; return; }
+      const compact = sidebar.width < 100;
+      const width = Math.min(256, document.documentElement.clientWidth - 16);
+      const left = Math.max(8, Math.min(compact ? sidebar.right + 8 : anchor.left, document.documentElement.clientWidth - width - 8));
+      const bottom = Math.max(8, window.innerHeight - (compact ? anchor.bottom : anchor.top - 6));
+      this.workspaceMenuStyle = { left: left + 'px', bottom: bottom + 'px', width: width + 'px', maxHeight: Math.max(0, window.innerHeight - bottom - 8) + 'px' };
     },
     switchWorkspace: function (ws) {
       this.workspaceMenuOpen = false;
+      (this.$refs.workspaceTrigger as HTMLElement)?.focus({ preventScroll: true });
       if (!ws || ws.id === this.workspaceId) return;
+      this.selectedSource = null;
+      this.searchOpen = false;
+      this.apiReady = false;
       this.workspaceId = ws.id;
       window.HELIU_WORKSPACE_ID = ws.id;
+      this.linkedBoardTasks = null;
+      this.activeMeetingId = null;
       this.projectId = null;
       this.tasks = [];
       this.viewKey += 1;
@@ -369,13 +425,17 @@ export default defineComponent({data: function () {
     hydrateFromBackend: function () {
       if (!this.apiEnabled()) return;
       var self = this;
-      window.HeliuApi.get('/projects').then(function (projects) {
+      const workspace = this.workspaceId;
+      return window.HeliuApi.get('/projects').then(function (projects) {
+        if (self.workspaceId !== workspace) return;
         if (!projects || !projects.length) return null;
         self.projectId = projects[0].id;
         return self.hydrateTasks();
       }).then(function () {
-        self.apiReady = true;
-      }).catch(function () {
+        if (self.workspaceId === workspace) self.apiReady = true;
+      }).catch(function (error) {
+        if (self.desktopLoading) throw error;
+        if (self.workspaceId !== workspace) return;
         self.apiReady = false;
         self.showToast('后端未连接，当前展示离线演示数据');
       });
@@ -383,9 +443,10 @@ export default defineComponent({data: function () {
     hydrateTasks: function () {
       var self = this;
       if (!this.apiEnabled() || !this.projectId) return Promise.resolve();
+      const workspace = this.workspaceId;
       var projectId = this.projectId;
       return window.HeliuApi.get('/projects/' + encodeURIComponent(projectId) + '/tasks').then(function (tasks) {
-        if (tasks && tasks.length) self.tasks = tasks.map(function (task) { return self.mapTask(task); });
+        if (self.workspaceId === workspace && self.projectId === projectId && Array.isArray(tasks)) self.tasks = tasks.map(function (task) { return self.mapTask(task); });
       });
     },
     mapTask: function (task) {
@@ -398,6 +459,7 @@ export default defineComponent({data: function () {
         type: task.milestone ? '里程碑' : this.priorityLabel(task.priority),
         project: '星海计划',
         owner: task.owner,
+        dueDate: task.dueDate,
         due: this.formatDue(task.dueDate),
         status: this.mapStatus(task.status),
         tone: tone,
@@ -449,19 +511,30 @@ export default defineComponent({data: function () {
         self.showToast('后端同步失败，已保留本地任务');
       });
     },
-    uploadDocument: function (payload) {
-      this.currentView = 'documents';
-      if (!payload || !payload.file || !this.apiEnabled()) return;
-      var form = new FormData();
-      form.append('file', payload.file);
-      var self = this;
-      window.HeliuApi.upload('/documents', form).then(function (doc) {
-        self.showToast('《' + (doc && doc.name ? doc.name : payload.name) + '》已上传并完成分析');
-        self.loadUnreadCount();
-        self.viewKey += 1;
-      }).catch(function (error) {
-        self.showToast('上传失败：' + (error && error.message ? error.message : '请检查后端服务'));
-      });
+    async uploadDocument(payload) {
+      if (this.uploading) return;
+      if (!payload.file?.size) { this.uploadError = '请选择非空文件'; return; }
+      if (!this.apiEnabled()) { this.uploadError = '上传文档需要连接后端'; return; }
+      const modal = this.modal;
+      const workspace = this.workspaceId;
+      this.uploading = true;
+      this.uploadError = '';
+      try {
+        const form = new FormData();
+        form.append('file', payload.file);
+        const doc = await window.HeliuApi.upload('/documents', form);
+        if (this.workspaceId !== workspace) return;
+        this.loadUnreadCount();
+        if (this.modal === modal) {
+          this.modal = null;
+          this.navigate('documents');
+          this.viewKey++;
+        }
+        this.showToast('《' + doc.name + '》已上传并完成分析');
+      } catch (error) {
+        if (this.modal === modal && this.workspaceId === workspace)
+          this.uploadError = error instanceof Error ? error.message : '上传失败，请重试';
+      } finally { this.uploading = false; }
     },
     moveTask: function (task) {
       var next = task.status === 'todo' ? 'doing' : task.status === 'doing' ? 'done' : null;
@@ -472,6 +545,8 @@ export default defineComponent({data: function () {
         window.HeliuApi.patch('/tasks/' + encodeURIComponent(task.apiId) + '/status', { status: apiStatus })
           .then(function () {
             task.status = next;
+            const boardTask = self.tasks.find(item => item.id === task.id);
+            if (boardTask) boardTask.status = next;
             self.showToast('任务状态已同步，AI 已重新计算项目风险');
           })
           .catch(function () { self.showToast('后端同步失败，请稍后重试'); });
@@ -480,56 +555,15 @@ export default defineComponent({data: function () {
         this.showToast('任务状态已更新，AI 已重新计算项目风险');
       }
     },
-    convertActions: function (transcriptRows) {
-      if (!this.apiEnabled()) {
-        this.showToast('7 项行动已写入项目看板（离线演示）');
-        return;
-      }
-      var self = this;
-      this.ensureMeetingSynced(transcriptRows).then(function (meetingId) {
-        return window.HeliuApi.post('/meetings/' + encodeURIComponent(meetingId) + '/actions/convert', {
-          projectId: self.projectId || 'project-xinghai'
-        });
-      }).then(function (tasks) {
-        var count = tasks ? tasks.length : 0;
-        self.showToast(count > 0 ? ('已写入项目看板：' + count + ' 项会议行动') : '该会议暂无行动项');
-        self.loadUnreadCount();
-        return self.hydrateTasks();
-      }).catch(function (error) {
-        self.showToast('写入失败：' + (error && error.message ? error.message : '请检查后端服务'));
-      });
+    refreshAfterConversion: function () {
+      this.loadUnreadCount();
+      this.hydrateTasks().catch(() => this.showToast('任务已保存，项目看板暂未刷新'));
     },
-    ensureMeetingSynced: function (transcriptRows) {
-      var self = this;
-      return window.HeliuApi.get('/meetings').then(function (meetings) {
-        var finishedList = (meetings || []).filter(function (item) { return item.status === 'FINISHED'; });
-        var finished = finishedList.filter(function (item) { return item.id === self.activeMeetingId; })[0] || finishedList[0];
-        if (finished) {
-          self.activeMeetingId = finished.id;
-          return finished.id;
-        }
-        return window.HeliuApi.post('/meetings', { title: '星海计划 · 第二阶段需求评审' }).then(function (meeting) {
-          self.activeMeetingId = meeting.id;
-          var chain = Promise.resolve();
-          (transcriptRows || []).forEach(function (row, index) {
-            chain = chain.then(function () {
-              return window.HeliuApi.post('/meetings/' + encodeURIComponent(meeting.id) + '/segments', {
-                speaker: row.name,
-                content: row.text,
-                startMs: index * 60000,
-                endMs: index * 60000 + 3000,
-                confidence: 0.95
-              });
-            });
-          });
-          return chain.then(function () {
-            return window.HeliuApi.post('/meetings/' + encodeURIComponent(meeting.id) + '/finish', {});
-          }).then(function () {
-            return meeting.id;
-          });
-        });
-      });
-    },    showToast: function (message) {
+    openLinkedTasks: function (tasks) {
+      this.navigate('projects');
+      this.linkedBoardTasks = tasks.map(task => this.mapTask(task));
+    },
+    showToast: function (message) {
       this.toastMessage = message;
       var el = document.getElementById('toast');
       if (!el) return;
@@ -659,13 +693,7 @@ export default defineComponent({data: function () {
     },
     openSearchResult: function (item) {
       this.searchOpen = false;
-      var view = 'knowledge';
-      if (item.type === 'DOCUMENT') view = 'documents';
-      else if (item.type === 'MEETING') view = 'meetings';
-      else if (item.type === 'TASK' || item.type === 'PROJECT') view = 'projects';
-      else if (item.type === 'WORKFLOW') view = 'automation';
-      this.navigate(view);
-      this.showToast('已定位到：' + item.title + ' · ' + (item.location || item.source || ''));
+      this.selectedSource = item;
     },
     askSearch: function () {
       var text = this.search.trim();
@@ -680,9 +708,23 @@ export default defineComponent({data: function () {
     this.loadCurrentUser()
       .then(function () { return self.loadWorkspaces(); })
       .then(function () {
-        self.hydrateFromBackend();
+        self.startupPercent = 97;
+        self.startupLabel = '正在同步项目与任务';
         self.loadUnreadCount();
-      });
+        return self.hydrateFromBackend();
+      })
+      .then(function () {
+        if (!self.desktopLoading) return;
+        self.startupPercent = 100;
+        self.startupLabel = '工作台已就绪';
+        window.setTimeout(() => {
+          self.desktopLoading = false;
+          const url = new URL(location.href);
+          url.searchParams.delete('desktopStart');
+          history.replaceState(null, '', url);
+        }, 450);
+      })
+      .catch(function (error) { self.startupError = '工作台加载失败，' + (error.message || '请重试'); });
     this.notificationTimer = window.setInterval(function () { self.loadUnreadCount(); }, 30000);
     this.closeNotificationsOnOutsideClick = function (event) {
       if (!self.notificationOpen) return;
@@ -692,15 +734,22 @@ export default defineComponent({data: function () {
     this.closeWorkspaceMenuOnOutsideClick = function (event) {
       if (!self.workspaceMenuOpen) return;
       var wrap = self.$el ? self.$el.querySelector('.workspace-switcher-wrap') : null;
-      if (wrap && !wrap.contains(event.target)) self.workspaceMenuOpen = false;
+      if (!wrap?.contains(event.target) && !self.$refs.workspaceMenu?.contains(event.target)) self.workspaceMenuOpen = false;
     };
     document.addEventListener('click', this.closeNotificationsOnOutsideClick);
     document.addEventListener('click', this.closeWorkspaceMenuOnOutsideClick);
+    document.addEventListener('focusin', this.closeWorkspaceMenuOnOutsideClick);
+    window.addEventListener('resize', this.positionWorkspaceMenu);
     window.addEventListener('keydown', function (event) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         var input = document.querySelector('.global-search input') as HTMLInputElement | null;
         if (input) input.focus();
+      }
+      if (event.key === 'Escape' && self.workspaceMenuOpen) {
+        self.workspaceMenuOpen = false;
+        (self.$refs.workspaceTrigger as HTMLElement)?.focus({ preventScroll: true });
+        return;
       }
       if (event.key === 'Escape') { self.modal = null; self.mobileSidebar = false; self.searchOpen = false; self.notificationOpen = false; }
     });
@@ -709,8 +758,17 @@ export default defineComponent({data: function () {
     if (this.notificationTimer) window.clearInterval(this.notificationTimer);
     if (this.closeNotificationsOnOutsideClick) document.removeEventListener('click', this.closeNotificationsOnOutsideClick);
     if (this.closeWorkspaceMenuOnOutsideClick) document.removeEventListener('click', this.closeWorkspaceMenuOnOutsideClick);
+    document.removeEventListener('focusin', this.closeWorkspaceMenuOnOutsideClick);
+    window.removeEventListener('resize', this.positionWorkspaceMenu);
     if (this.toastTimer) clearTimeout(this.toastTimer);
   },
   
 });
 </script>
+
+<style scoped>
+.startup-cover { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; background: #faf9f5; }
+.startup-card { width: min(360px, 85vw); padding: 28px; background: white; color: #20332b; border: 1px solid #e2ded4; border-radius: 12px; box-shadow: 0 3px 14px #2734260c; }
+.startup-card .startup-progress { margin: 0; }
+.startup-card button { cursor: pointer; padding: 7px 14px; }
+</style>

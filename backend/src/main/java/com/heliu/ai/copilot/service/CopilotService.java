@@ -53,7 +53,7 @@ public class CopilotService {
 
         KnowledgeDtos.SearchResponse search = knowledgeService.search(message, 5);
         List<KnowledgeDtos.Citation> citations = search.items().stream()
-                .map(item -> new KnowledgeDtos.Citation(item.id(), item.title(), item.location(), Math.max(0.5, item.score())))
+                .map(item -> knowledgeService.citation(item, message))
                 .toList();
 
         CopilotDtos.Action action = maybeCreateTask(message, request.projectId());
@@ -63,8 +63,11 @@ public class CopilotService {
             answer = "已根据你的指令创建任务，并完成项目看板和风险评分同步。";
             model = "copilot-tool";
         } else {
-            String context = search.items().stream()
-                    .map(item -> "[" + item.type() + "] " + item.title() + " - " + item.snippet())
+            String context = java.util.stream.IntStream.range(0, citations.size()).mapToObj(i -> {
+                        var citation = citations.get(i);
+                        return "[" + citation.type() + "] " + citation.sourceName() + " - " +
+                                (citation.quote() == null ? search.items().get(i).snippet() : citation.quote());
+                    })
                     .collect(Collectors.joining("\n"));
             String prompt = "你是合流 AI Copilot。请基于工作区上下文回答，保持简洁并明确下一步。\n"
                     + "用户问题：" + message + "\n"

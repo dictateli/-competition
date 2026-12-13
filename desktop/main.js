@@ -1,13 +1,13 @@
 'use strict';
 
-const { app, BrowserWindow, shell, dialog } = require('electron');
+const { app, BrowserWindow, shell, dialog, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createStaticServer } = require('./static-server');
-const { BackendManager, isLocalHost } = require('./backend-manager');
+const { BackendManager } = require('./backend-manager');
 
 // 后端地址：默认连本机后端；可用环境变量覆盖（远程后端、自定义端口等）
-const API_BASE = (process.env.HELIU_API_BASE || 'http://localhost:8080/api/v1').replace(/\/+$/, '');
+const API_BASE = (process.env.HELIU_API_BASE || '').replace(/\/+$/, '');
 const NO_BACKEND =
   process.env.HELIU_NO_BACKEND === '1' ||
   process.env.HELIU_NO_BACKEND === 'true' ||
@@ -17,6 +17,8 @@ let mainWindow = null;
 let server = null;
 let backend = null;
 let backendStopStarted = false;
+let busy = false;
+let authenticated = false;
 
 function frontendDist() {
   if (app.isPackaged) return path.join(process.resourcesPath, 'frontend-dist');
@@ -28,32 +30,99 @@ function backendDist() {
   return path.join(__dirname, '..', 'backend', 'dist');
 }
 
-function isAppUrl(url) {
-  // 静态服务只监听 127.0.0.1，登录后跳转到 app.html 仍是同源导航
-  return url.startsWith('http://127.0.0.1') || url.startsWith('http://localhost');
+function origin() {
+  return 'http://127.0.0.1:' + server.port;
 }
 
-async function startBackendIfNeeded() {
-  let hostname;
-  try {
-    hostname = new URL(API_BASE).hostname;
-  } catch (e) {
-    hostname = 'localhost';
+function prepareData() {
+  const workDir = path.join(app.getPath('userData'), 'service');
+  const target = path.join(workDir, 'data');
+  if (fs.existsSync(target)) return workDir;
+
+  const legacyDirs = [
+    path.join(backendDist(), 'data'),
+    path.join(app.getPath('appData'), 'heliu-ai-desktop', 'v103-backup', 'data')
+  ];
+  const old = legacyDirs.find(dir => fs.existsSync(path.join(dir, 'heliu.mv.db')));
+  if (old) {
+    if (fs.existsSync(path.join(old, 'heliu.lock.db'))) {
+      throw new Error('请关闭旧版本后再迁移本地账号库');
+    }
+    fs.mkdirSync(workDir, { recursive: true });
+    const stage = fs.mkdtempSync(path.join(workDir, 'migration-'));
+    fs.cpSync(old, stage, { recursive: true });
+    fs.renameSync(stage, target);
   }
-  // 只有本地后端才自动拉起；指向远程地址时只连不启
-  if (NO_BACKEND || !isLocalHost(hostname)) return;
-
-  backend = new BackendManager({
-    backendDir: backendDist(),
-    apiBase: API_BASE,
-    logFile: path.join(app.getPath('userData'), 'backend.log')
-  });
-  if (!backend.available()) return;
-  backend.start();
-  // 不阻塞窗口打开：前端在后端未就绪时会自动回退到演示数据，
-  // 后端起来后用户刷新或重新登录即可拿到实时数据。
-  backend.waitForHealthy();
+  return workDir;
 }
+
+async function runningAt(url) {
+  try {
+    const response = await fetch(new URL('/actuator/health', url), { signal: AbortSignal.timeout(1800) });
+    return response.ok && (await response.json()).status === 'UP';
+  } catch {
+    return false;
+  }
+}
+
+ipcMain.handle('heliu:login', async (event, request) => {
+  const sender = event.sender;
+  const frame = event.senderFrame;
+  if (sender !== mainWindow?.webContents || !frame || frame.parent ||
+      new URL(frame.url).origin !== origin() || new URL(frame.url).pathname !== '/login.html') {
+    return { ok: false, message: '请从登录窗口提交' };
+  }
+  if (busy) return { ok: false, message: '正在启动，请稍候' };
+  if (typeof request?.username !== 'string' || !request.username.trim() ||
+      typeof request.password !== 'string' || !request.password) {
+    return { ok: false, message: '请输入账号和密码' };
+  }
+  const credentials = { username: request.username.trim(), password: request.password, registering: request.registering === true };
+  if (credentials.registering && credentials.password.length < 6) {
+    return { ok: false, message: '密码至少 6 位' };
+  }
+  const progress = (percent, label) => {
+    if (!sender.isDestroyed()) sender.send('heliu:progress', { percent, label });
+  };
+  busy = true;
+  try {
+    progress(8, '正在打开账号服务');
+    let base = backend?.apiBase || API_BASE;
+    let action = credentials.registering ? 'register' : 'login';
+    const local = !base || ['localhost', '127.0.0.1', '[::1]'].includes(new URL(base).hostname);
+    if (!backend?.apiBase && local && !NO_BACKEND && (!base || !(await runningAt(base)))) {
+      if (!backend) {
+        backend = new BackendManager({
+          backendDir: backendDist(),
+          workDir: prepareData(),
+          logFile: path.join(app.getPath('userData'), 'backend.log')
+        });
+      }
+      const port = base ? Number(new URL(base).port || 80) : 0;
+      base = await backend.start(credentials, port, progress);
+      action = 'login'; // The local identity check already committed any new registration.
+    } else {
+      progress(20, '正在核对账号');
+    }
+    base = base || 'http://127.0.0.1:8080/api/v1';
+    const response = await fetch(base + '/auth/' + action, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: credentials.username, password: credentials.password }),
+      signal: AbortSignal.timeout(20000)
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.success || !payload.data?.token) throw new Error(payload.message || '登录失败');
+    authenticated = true;
+    progress(90, '登录成功，正在加载工作台');
+    return { ok: true, token: payload.data.token, apiBase: base };
+  } catch (error) {
+    const message = error.message === 'fetch failed' ? '无法连接账号服务，请检查后端地址后重试' : error.message;
+    return { ok: false, message };
+  } finally {
+    busy = false;
+  }
+});
 
 async function createWindow() {
   mainWindow = new BrowserWindow({
@@ -81,9 +150,11 @@ async function createWindow() {
 
   // 页面跳转到应用之外的地址时，交给系统浏览器
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!isAppUrl(url)) {
+    const target=new URL(url);
+    if (target.origin===origin() && target.pathname==='/app.html' && !authenticated) { event.preventDefault(); return; }
+    if (target.origin!==origin()) {
       event.preventDefault();
-      shell.openExternal(url);
+      if (/^https?:/.test(target.protocol)) shell.openExternal(url);
     }
   });
 
@@ -92,11 +163,12 @@ async function createWindow() {
     mainWindow = null;
   });
 
-  const appUrl = 'http://127.0.0.1:' + server.port + '/login.html?api=' + encodeURIComponent(API_BASE);
+  const appUrl = origin() + '/login.html';
   await mainWindow.loadURL(appUrl);
 }
 
-app.whenReady().then(async () => {
+if (!app.requestSingleInstanceLock()) app.quit();
+else app.whenReady().then(async () => {
   const dist = frontendDist();
   if (!fs.existsSync(path.join(dist, 'login.html'))) {
     dialog.showErrorBox(
@@ -108,7 +180,7 @@ app.whenReady().then(async () => {
   }
 
   // 1) 本地静态服务托管 frontend/dist（随机空闲端口）
-  server = createStaticServer(dist);
+  server = createStaticServer(dist, () => authenticated);
   let port;
   try {
     port = await server.listen(0, '127.0.0.1');
@@ -119,10 +191,6 @@ app.whenReady().then(async () => {
   }
   server.port = port;
 
-  // 2) 需要且可用时拉起本地后端（不阻塞窗口）
-  startBackendIfNeeded();
-
-  // 3) 打开窗口
   await createWindow();
 
   app.on('activate', () => {
@@ -132,6 +200,8 @@ app.whenReady().then(async () => {
   dialog.showErrorBox('启动失败', err && err.stack ? err.stack : String(err));
   app.quit();
 });
+
+app.on('second-instance',()=>{if(mainWindow){if(mainWindow.isMinimized())mainWindow.restore();mainWindow.focus();}});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

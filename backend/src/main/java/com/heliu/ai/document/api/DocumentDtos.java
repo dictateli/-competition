@@ -53,7 +53,7 @@ public final class DocumentDtos {
             List<String> actions
     ) {}
 
-    public record RiskItem(String level, String title, String evidence, double confidence) {}
+    public record RiskItem(String level, String title, String evidence, Double confidence) {}
 
     public record DocumentCompareResponse(List<DocumentAnalysisResponse> documents, List<String> commonThemes, List<String> differences) {}
 
@@ -62,11 +62,11 @@ public final class DocumentDtos {
     public record AskResponse(String answer, String model, List<CitationResponse> citations) {
         public static AskResponse from(AiAnswer answer) {
             List<CitationResponse> citations = answer.citations().stream()
-                    .map(citation -> new CitationResponse(citation.sourceId(), citation.sourceName(), citation.location(), citation.score()))
+                    .map(citation -> new CitationResponse(citation.sourceId(), citation.sourceName(), citation.location(), citation.score(), citation.quote()))
                     .toList();
             return new AskResponse(answer.content(), answer.model(), citations);
         }
     }
 
-    public record CitationResponse(String sourceId, String sourceName, String location, double score) {}
+    public record CitationResponse(String sourceId, String sourceName, String location, double score, String quote) {}
 }

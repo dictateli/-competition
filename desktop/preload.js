@@ -1,15 +1,12 @@
 'use strict';
-
-// 预加载脚本：以安全方式（contextBridge）暴露少量桌面端信息给页面。
-// 前端本身不需要这些信息即可运行，这里仅用于可能的“桌面版”标识与调试。
-
-const { contextBridge } = require('electron');
-
-contextBridge.exposeInMainWorld('heliuDesktop', {
-  platform: process.platform,
-  versions: {
-    electron: process.versions.electron,
-    chrome: process.versions.chrome,
-    node: process.versions.node
+const {contextBridge, ipcRenderer} = require('electron');
+if (process.isMainFrame) contextBridge.exposeInMainWorld('heliuDesktop',{
+  platform:process.platform,
+  versions:{electron:process.versions.electron,chrome:process.versions.chrome,node:process.versions.node},
+  login: request=>ipcRenderer.invoke('heliu:login',request),
+  onProgress(callback) {
+    const listen=(_event,stage)=>callback(stage);
+    ipcRenderer.on('heliu:progress',listen);
+    return ()=>ipcRenderer.removeListener('heliu:progress',listen);
   }
 });

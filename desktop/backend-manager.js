@@ -1,125 +1,89 @@
 'use strict';
 
-// 负责在桌面客户端内启动 / 停止本地后端（backend/dist/app.jar）。
-// 优先使用离线包自带的 jdk-17，与 dist/run.cmd 行为一致；没有时回退到系统 java。
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const readline = require('node:readline');
 
-const { spawn } = require('child_process');
-const http = require('http');
-const https = require('https');
-const fs = require('fs');
-const path = require('path');
-
-function isLocalHost(hostname) {
-  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
-}
-
-function parseApiBase(apiBase) {
-  let url;
-  try {
-    url = new URL(apiBase);
-  } catch (e) {
-    url = new URL('http://localhost:8080/api/v1');
-  }
-  const port = url.port ? Number(url.port) : (url.protocol === 'https:' ? 443 : 80);
-  return { hostname: url.hostname, port, protocol: url.protocol };
-}
+const stages = {
+  CHECKING: [20, '正在核对账号'],
+  VERIFIED: [35, '账号已验证，正在启动后端'],
+  PREPARED: [55, '正在加载业务服务'],
+  STARTED: [75, '正在初始化工作空间']
+};
 
 class BackendManager {
-  constructor({ backendDir, apiBase, healthTimeoutMs = 60000, logFile = null }) {
-    this.backendDir = path.resolve(backendDir);
-    const parsed = parseApiBase(apiBase);
-    this.port = parsed.port;
-    this.protocol = parsed.protocol;
-    this.healthTimeoutMs = healthTimeoutMs;
+  constructor({ backendDir, workDir, logFile }) {
+    this.backendDir = backendDir;
+    this.workDir = workDir;
     this.logFile = logFile;
     this.child = null;
+    this.apiBase = '';
   }
 
-  jarPath() {
-    return path.join(this.backendDir, 'app.jar');
-  }
-
-  javaPath() {
-    const bin = process.platform === 'win32' ? 'java.exe' : 'java';
-    const bundled = path.join(this.backendDir, 'jdk-17', 'bin', bin);
-    if (fs.existsSync(bundled)) return bundled;
-    return 'java';
-  }
-
-  available() {
-    return fs.existsSync(this.jarPath());
-  }
-
-  start() {
-    if (this.child) return;
-    const args = ['-jar', this.jarPath(), '--server.port=' + this.port];
-
-    let stdio = ['ignore', 'ignore', 'ignore'];
-    if (this.logFile) {
-      try {
-        const out = fs.openSync(this.logFile, 'a');
-        stdio = ['ignore', out, out];
-      } catch (e) {
-        // 日志打不开就静默，不阻塞启动
-      }
-    }
-
-    this.child = spawn(this.javaPath(), args, {
-      cwd: this.backendDir,
-      windowsHide: true,
-      stdio
-    });
-    this.child.on('exit', () => {
-      this.child = null;
-    });
-  }
-
-  isHealthy() {
-    return new Promise((resolve) => {
-      const mod = this.protocol === 'https:' ? https : http;
-      const req = mod.get(
-        { hostname: '127.0.0.1', port: this.port, path: '/actuator/health', timeout: 1500 },
-        (res) => {
-          res.resume();
-          resolve(res.statusCode >= 200 && res.statusCode < 300);
-        }
-      );
-      req.on('error', () => resolve(false));
-      req.on('timeout', () => {
-        req.destroy();
-        resolve(false);
+  start(credentials, port, progress) {
+    if (this.child) throw new Error('本地服务正在启动，请稍后重试');
+    const jar = path.join(this.backendDir, 'app.jar');
+    if (!fs.existsSync(jar)) throw new Error('未找到本地后端运行包');
+    fs.mkdirSync(this.workDir, {recursive:true});
+    const java = path.join(this.backendDir,'jdk-17','bin',process.platform === 'win32' ? 'java.exe' : 'java');
+    const log = fs.openSync(this.logFile, 'a');
+    let child;
+    try {
+      child = spawn(fs.existsSync(java) ? java : 'java',
+        ['-Dfile.encoding=UTF-8','-jar',jar,'--heliu.desktop-login','--server.address=127.0.0.1','--server.port='+port],
+        {cwd:this.workDir, windowsHide:true, stdio:['pipe','pipe',log]});
+    } finally { fs.closeSync(log); }
+    this.child = child;
+    const lines = readline.createInterface({input:child.stdout});
+    return new Promise((resolve,reject) => {
+      let verified = false, failure = '', settled = false;
+      const timeout = setTimeout(() => { failure='本地服务启动超时，请重试'; child.kill(); },150000);
+      const finish = (err, value) => {
+        if (settled) return;
+        settled=true; clearTimeout(timeout);
+        if (err) reject(new Error(err)); else resolve(value);
+      };
+      child.once('error', () => {
+        this.child=null;
+        finish('无法运行内置 Java，请检查安装文件');
       });
+      child.once('close', () => {
+        if (this.child === child) { this.child=null; this.apiBase=''; }
+        finish(failure || '本地服务已停止，请重试或查看 backend.log');
+      });
+      lines.on('line', line => {
+        if (!line.startsWith('HELIU_DESKTOP ')) {
+          // The pipe carries application logs and stage markers, never credentials.
+          try { fs.appendFileSync(this.logFile,line+'\n'); } catch { /* logging is optional */ }
+          return;
+        }
+        const [stage,arg] = line.slice('HELIU_DESKTOP '.length).trim().split(' ');
+        if (stage==='REJECTED') {
+          failure = arg==='409' ? '账号已被占用' : arg==='401' ? '账号或密码错误' : '请检查账号和密码';
+        } else if (stage==='READY' && verified && Number(arg)>0 && Number(arg)<=65535) {
+          this.apiBase='http://127.0.0.1:'+Number(arg)+'/api/v1';
+          progress(84,'本地后端已就绪');
+          finish(null,this.apiBase);
+        } else if (stages[stage]) {
+          if (stage==='VERIFIED') verified=true;
+          progress(...stages[stage]);
+        }
+      });
+      child.stdin.on('error', () => {});
+      child.stdin.write(JSON.stringify(credentials) + '\n', 'utf8');
     });
   }
 
-  async waitForHealthy() {
-    const deadline = Date.now() + this.healthTimeoutMs;
-    while (Date.now() < deadline) {
-      if (await this.isHealthy()) return true;
-      await new Promise((r) => setTimeout(r, 500));
-    }
-    return false;
-  }
-
-  stop() {
-    return new Promise((resolve) => {
-      const child = this.child;
-      this.child = null;
-      if (!child) {
-        resolve();
-        return;
-      }
-      child.once('exit', () => resolve());
-      child.kill();
-      // 兜底：Windows 上 kill 不保证立即退出，超时后强杀
-      setTimeout(() => {
-        if (child.exitCode === null && !child.killed) {
-          try { child.kill('SIGKILL'); } catch (e) { /* ignore */ }
-        }
-        resolve();
-      }, 3000);
+  async stop() {
+    const child = this.child;
+    if (!child || child.exitCode!==null || child.signalCode) return;
+    await new Promise(resolve=>{
+      const timer=setTimeout(()=>{if(child.exitCode===null) child.kill('SIGKILL');},4000);
+      child.once('close',()=>{clearTimeout(timer); resolve();});
+      child.stdin.end();
     });
   }
 }
 
-module.exports = { BackendManager, isLocalHost, parseApiBase };
+module.exports = { BackendManager };

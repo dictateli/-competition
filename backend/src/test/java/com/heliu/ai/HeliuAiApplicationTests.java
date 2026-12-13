@@ -94,6 +94,26 @@ class HeliuAiApplicationTests {
                 .andExpect(jsonPath("$.data.actionItems").isArray())
                 .andExpect(jsonPath("$.data.actionItems.length()").value(2));
 
+        String minutes = mockMvc.perform(get("/api/v1/meetings/{id}/minutes", meetingId)
+                        .header("X-Workspace-Id", workspace)).andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+        JsonNode selected = objectMapper.readTree(minutes).at("/data/actionItems/1");
+        String selection = objectMapper.writeValueAsString(java.util.Map.of("projectId", "project-meeting",
+                "actionIds", java.util.List.of(selected.get("id").asText())));
+        for (int i = 0; i < 2; i++) {
+            mockMvc.perform(post("/api/v1/meetings/{id}/actions/convert-selected", meetingId)
+                            .header("X-Workspace-Id", workspace).contentType(MediaType.APPLICATION_JSON).content(selection))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.createdCount").value(1 - i))
+                    .andExpect(jsonPath("$.data.alreadyLinkedCount").value(i))
+                    .andExpect(jsonPath("$.data.tasks.length()").value(1))
+                    .andExpect(jsonPath("$.data.tasks[0].title").value(selected.get("title").asText()))
+                    .andExpect(jsonPath("$.data.tasks[0].owner").value(selected.get("owner").asText()))
+                    .andExpect(jsonPath("$.data.tasks[0].dueDate").value(selected.get("dueDate").asText()));
+        }
+        mockMvc.perform(get("/api/v1/meetings/{id}/linked-tasks", meetingId).header("X-Workspace-Id", workspace))
+                .andExpect(jsonPath("$.data.length()").value(1));
+
         mockMvc.perform(post("/api/v1/meetings/{id}/actions/convert", meetingId)
                         .header("X-Workspace-Id", workspace)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -215,6 +235,30 @@ class HeliuAiApplicationTests {
     }
 
     @Test
+    void analysisAndComparisonUseTheSelectedDocumentsEvenForLegacyRows() throws Exception {
+        String workspace = "ws-evidence";
+        var a = new DocumentEntity("doc-evidence-a", workspace, "初版.txt", "text/plain", 60,
+                "原型颜色为湖蓝色。设备预算为73600元。未发现延期风险。交付未延期。风险：无。");
+        var b = new DocumentEntity("doc-evidence-b", workspace, "修订版.txt", "text/plain", 80,
+                "原型颜色为湖蓝色。设备预算为80000元。交付将延期一周。");
+        a.ready("初版", "{\"items\":[\"数据导出需求持续增长\"]}");
+        b.ready("修订版", null);
+        documentRepository.save(a);
+        documentRepository.save(b);
+        mockMvc.perform(get("/api/v1/documents/{id}/analysis", a.getId()).header("X-Workspace-Id", workspace))
+                .andExpect(jsonPath("$.data.risks").isEmpty());
+        mockMvc.perform(get("/api/v1/documents/{id}/analysis", b.getId()).header("X-Workspace-Id", workspace))
+                .andExpect(jsonPath("$.data.risks[0].evidence").value("交付将延期一周。"));
+        mockMvc.perform(get("/api/v1/documents/compare").param("ids", a.getId(), b.getId()).header("X-Workspace-Id", workspace))
+                .andExpect(jsonPath("$.data.commonThemes[0]").value("原型颜色为湖蓝色。"))
+                .andExpect(jsonPath("$.data.differences[0]").value("初版.txt：设备预算为73600元。"));
+        mockMvc.perform(get("/api/v1/documents/compare").param("ids", a.getId(), "missing").header("X-Workspace-Id", workspace))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/documents/compare").param("ids", a.getId(), a.getId()).header("X-Workspace-Id", workspace))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void workflowCanBeCreatedFromPromptAndRun() throws Exception {
         String workspace = "ws-workflow";
         String workflowResponse = mockMvc.perform(post("/api/v1/workflows/from-prompt")
@@ -236,6 +280,11 @@ class HeliuAiApplicationTests {
                 .andReturn().getResponse().getContentAsString();
         String runId = objectMapper.readTree(runResponse).path("data").path("id").asText();
 
+        var output = objectMapper.readTree(objectMapper.readTree(runResponse).path("data").path("outputJson").asText());
+        String taskId = output.path("taskId").asText();
+        mockMvc.perform(get("/api/v1/tasks/{id}", taskId).header("X-Workspace-Id", workspace))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.id").value(taskId));
+
         mockMvc.perform(get("/api/v1/workflows/{id}/runs", workflowId)
                         .header("X-Workspace-Id", workspace))
                 .andExpect(status().isOk())
@@ -244,7 +293,10 @@ class HeliuAiApplicationTests {
         mockMvc.perform(post("/api/v1/workflows/runs/{id}/retry", runId)
                         .header("X-Workspace-Id", workspace))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("SUCCESS"));
+                .andExpect(jsonPath("$.data.status").value("SUCCESS"))
+                .andExpect(jsonPath("$.data.id").value(runId));
+        mockMvc.perform(get("/api/v1/dashboard").header("X-Workspace-Id", workspace))
+                .andExpect(jsonPath("$.data.metrics.tasks").value(1));
     }
 
     @Test

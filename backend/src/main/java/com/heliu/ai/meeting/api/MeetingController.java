@@ -56,6 +56,17 @@ public class MeetingController {
         return ApiResponse.ok(meetingService.convertAction(meetingId, actionId, request == null ? null : request.projectId()));
     }
 
+    @PostMapping("/{meetingId}/actions/convert-selected")
+    public ApiResponse<MeetingDtos.ConversionResult> convertSelected(@PathVariable String meetingId,
+            @Valid @RequestBody MeetingDtos.SelectedActionsRequest request) {
+        return ApiResponse.ok(meetingService.convertSelection(meetingId, request.projectId(), request.actionIds()));
+    }
+
+    @GetMapping("/{meetingId}/linked-tasks")
+    public ApiResponse<List<ProjectDtos.TaskResponse>> linkedTasks(@PathVariable String meetingId) {
+        return ApiResponse.ok(meetingService.linkedTasks(meetingId));
+    }
+
     @PostMapping("/{meetingId}/actions/convert")
     public ApiResponse<List<ProjectDtos.TaskResponse>> convertActions(
             @PathVariable String meetingId,

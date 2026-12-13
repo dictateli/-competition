@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$ApiKey = "",
     [int]$Port = 8080
 )

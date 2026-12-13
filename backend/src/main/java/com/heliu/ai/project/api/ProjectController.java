@@ -49,6 +49,11 @@ public class ProjectController {
         return ApiResponse.ok(projectService.createTask(projectId, request));
     }
 
+    @GetMapping("/tasks/{taskId}")
+    public ApiResponse<ProjectDtos.TaskResponse> task(@PathVariable String taskId) {
+        return ApiResponse.ok(projectService.getTask(taskId));
+    }
+
     @PatchMapping("/tasks/{taskId}/status")
     public ApiResponse<ProjectDtos.TaskResponse> changeStatus(@PathVariable String taskId, @RequestBody ProjectDtos.ChangeStatusRequest request) {
         return ApiResponse.ok(projectService.changeStatus(taskId, request.status()));

@@ -43,12 +43,20 @@
           <div v-for="(workflow, index) in workflows" :key="workflow.id || index" class="workflow-item">
             <div class="workflow-icon"><app-icon :name="workflow.icon"></app-icon></div>
             <div class="workflow-body"><div class="workflow-name">{{ workflow.name }}</div><div class="workflow-desc">{{ workflow.desc }}</div></div>
-            <button class="btn subtle sm" :disabled="busy" @click="run(workflow)">立即执行</button>
+            <button v-if="workflow.id" class="btn sm" @click="showHistory(workflow.id)">运行记录</button>
+            <button v-if="results[workflow.id]?.taskId" class="btn sm" @click="$emit('open-source', {type:'TASK', id:results[workflow.id].taskId, title:results[workflow.id].taskTitle})">查看任务</button>
+            <button class="btn subtle sm" :disabled="busy || !workflow.on" @click="run(workflow)">立即执行</button>
             <span class="badge" :class="workflow.on ? 'lime' : 'gray'">{{ workflow.on ? '运行中' : '已暂停' }}</span>
             <button class="switch" :class="{ on: workflow.on }" :aria-label="(workflow.on ? '暂停' : '启用') + workflow.name" :aria-pressed="workflow.on" @click="toggle(workflow)"></button>
           </div>
         </div>
       </section>
+      <dialog ref="historyDialog" class="workflow-history" aria-labelledby="history-heading"><h2 id="history-heading">运行记录</h2>
+        <p v-if="!history.length">暂无运行记录</p>
+        <div v-for="row in history" :key="row.id" class="focus-item"><time>{{ new Date(row.startedAt).toLocaleString() }}</time><span>{{ row.status === 'SUCCESS' ? '成功' : row.errorMessage || row.status }}</span>
+          <button v-if="row.result.taskId" class="btn sm" @click="closeHistory(); $emit('open-source',{type:'TASK',id:row.result.taskId,title:row.result.taskTitle})">查看任务</button></div>
+        <button class="btn" autofocus @click="closeHistory()">关闭</button>
+      </dialog>
     </main>
 </template>
 
@@ -56,8 +64,11 @@
 import { defineComponent } from 'vue';
 
 export default defineComponent({
+  props: { projectId: String },
   data: function () {
     return {
+      history: [] as any[],
+      results: {} as Record<string, any>,
       prompt: '',
       busy: false,
       workflows: [
@@ -74,6 +85,14 @@ export default defineComponent({
     }
   },
   methods: {
+    closeHistory() { (this.$refs.historyDialog as HTMLDialogElement)?.close(); },
+    async showHistory(id: string) {
+      try {
+        const response = await window.HeliuApi.get('/workflows/'+encodeURIComponent(id)+'/runs');
+        this.history = response.runs.map(row => ({...row, result:JSON.parse(row.outputJson || '{}')}));
+        this.$refs.historyDialog?.showModal();
+      } catch (error) { this.$emit('toast', '无法读取运行记录'); }
+    },
     focusPrompt: function () {
       (this.$refs.prompt as HTMLInputElement | undefined)?.focus();
     },
@@ -89,6 +108,10 @@ export default defineComponent({
     load: function () {
       if (!this.apiEnabled()) return;
       var self = this;
+      window.HeliuApi.get('/workflows/runs/recent').then(history => {
+        for (const row of history.runs || []) if (!self.results[row.workflowId] && row.status === 'SUCCESS')
+          self.results[row.workflowId] = JSON.parse(row.outputJson || '{}');
+      }).catch(() => {});
       window.HeliuApi.get('/workflows').then(function (list) {
         if (!list || !list.length) return;
         self.workflows = list.map(function (item) { return self.mapWorkflow(item); });
@@ -121,13 +144,16 @@ export default defineComponent({
     },
     run: function (workflow) {
       if (!this.apiEnabled() || !workflow.id) {
-        this.$emit('toast', '已触发「' + workflow.name + '」，预计 1 分钟内完成');
+        this.$emit('toast', '连接后端后才能执行并保存工作流结果');
         return;
       }
       var self = this;
       this.busy = true;
-      window.HeliuApi.post('/workflows/' + encodeURIComponent(workflow.id) + '/run', {})
+      window.HeliuApi.post('/workflows/' + encodeURIComponent(workflow.id) + '/run', {inputJson: JSON.stringify({projectId: this.projectId})})
         .then(function (run) {
+          if (run?.status === 'FAILED') { self.$emit('toast', run.errorMessage || '执行失败'); return; }
+          self.results[workflow.id] = JSON.parse(run.outputJson || '{}');
+          if (self.results[workflow.id].taskId) self.$emit('tasks-written');
           var status = run && run.status ? run.status : 'COMPLETED';
           self.$emit('toast', '已执行「' + workflow.name + '」：' + status);
         })
@@ -205,7 +231,9 @@ export default defineComponent({
           <div v-for="(workflow, index) in workflows" :key="workflow.id || index" class="workflow-item">
             <div class="workflow-icon"><app-icon :name="workflow.icon"></app-icon></div>
             <div class="workflow-body"><div class="workflow-name">{{ workflow.name }}</div><div class="workflow-desc">{{ workflow.desc }}</div></div>
-            <button class="btn subtle sm" :disabled="busy" @click="run(workflow)">立即执行</button>
+            <button v-if="workflow.id" class="btn sm" @click="showHistory(workflow.id)">运行记录</button>
+            <button v-if="results[workflow.id]?.taskId" class="btn sm" @click="$emit('open-source', {type:'TASK', id:results[workflow.id].taskId, title:results[workflow.id].taskTitle})">查看任务</button>
+            <button class="btn subtle sm" :disabled="busy || !workflow.on" @click="run(workflow)">立即执行</button>
             <span class="badge" :class="workflow.on ? 'lime' : 'gray'">{{ workflow.on ? '运行中' : '已暂停' }}</span>
             <button class="switch" :class="{ on: workflow.on }" :aria-label="(workflow.on ? '暂停' : '启用') + workflow.name" :aria-pressed="workflow.on" @click="toggle(workflow)"></button>
           </div>
@@ -215,3 +243,8 @@ export default defineComponent({
   `
 });
 </script>
+
+<style scoped>
+.workflow-history { width:min(640px,94vw); max-height:80vh; border:1px solid #dcd9d1; border-radius:12px; padding:24px; }
+.workflow-history::backdrop { background:#19243355; }
+</style>
